@@ -199,17 +199,21 @@ async function checkFresh() {
   return true;
 }
 
-/* Which build is actually running, in the corner where a version belongs.
- * "have you got the fix yet" is otherwise unanswerable from the page, and
- * the answer has been no more than once. */
+/* Which commit is live, in the footer: "have you got the fix yet" is
+ * otherwise unanswerable from the page.  BUILD comes from version.js, which
+ * build.py stamps on a deploy; null means a local copy. */
 function showBuild() {
-  const el = document.querySelector('script[src^="app.js"]');
-  const stamp = el
-    && new URL(el.getAttribute('src'), location.href).searchParams.get('v');
-  $('build').textContent = `build ${stamp || 'dev'}`;
+  if (!BUILD) {
+    $('build').textContent = 'local copy';
+    return;
+  }
+  const when = new Date(BUILD.time).toLocaleString('en-US',
+    { dateStyle: 'medium', timeStyle: 'short' });
+  $('build').innerHTML = 'build <a href="https://github.com/matthigger/' +
+    `finalgrade/commit/${BUILD.sha}">${BUILD.sha.slice(0, 7)}</a>, ${when}`;
 }
 
-/* the stamp above is a cache-buster, not something to leave in the address
+/* the v= checkFresh adds is a cache-buster, not something to leave in the address
  * bar for the user to copy into an email */
 function tidyUrl() {
   const url = new URL(location.href);

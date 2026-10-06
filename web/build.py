@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-""" assembles the static site into _site/
+"""Assemble the static site into _site/.
 
 The page is plain html, css and js -- there is no bundler and nothing to
 compile.  The only build step is that the browser needs a wheel of this
@@ -14,7 +14,9 @@ off disk will not work, because it loads a module over http.  Pushing to
 main deploys it (.github/workflows/pages.yml).
 """
 import argparse
+import datetime
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -24,7 +26,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 WEB = ROOT / 'web'
 
 # copied verbatim into the site
-ASSET_TUP = ('index.html', 'style.css', 'app.js', 'favicon.svg')
+ASSET_TUP = ('index.html', 'style.css', 'app.js', 'version.js',
+             'favicon.svg')
 
 # the same class as each platform exports it
 EXAMPLE_TUP = ('ex_gradescope.csv', 'ex_canvas.csv',
@@ -37,7 +40,7 @@ VENDOR_TUP = ('openpyxl', 'et-xmlfile')
 
 
 def build_wheel(folder):
-    """ builds a wheel of this package into folder, returns its name """
+    """Build a wheel of this package into folder; return its name."""
     folder.mkdir(parents=True, exist_ok=True)
     for stale in folder.glob('*.whl'):
         stale.unlink()
@@ -53,8 +56,28 @@ def build_wheel(folder):
     return wheel_list[0].name
 
 
+def stamp_build(out):
+    """Write version.js with the commit and time of a deploy.
+
+    The footer shows them.  Only a deploy sets GITHUB_SHA; without it the
+    copied version.js stays as is, BUILD = null, read as a local copy.
+
+    Args:
+        out (pathlib.Path): site directory, version.js already copied in
+    """
+    sha = os.environ.get('GITHUB_SHA')
+    if not sha:
+        return
+
+    time = datetime.datetime.now(datetime.timezone.utc)
+    build = {'sha': sha, 'time': time.strftime('%Y-%m-%dT%H:%M:%SZ')}
+    (out / 'version.js').write_text(
+        '// Build stamp for the footer, written by web/build.py.\n'
+        f'const BUILD = {json.dumps(build)};\n')
+
+
 def bust_cache(out):
-    """ stamps app.js and style.css with a hash of themselves
+    """Stamp app.js, style.css and version.js with a hash of themselves.
 
     Without this a browser holds the previous build indefinitely -- the page
     is one html file that never changes name, so a fix can ship and simply
@@ -73,7 +96,7 @@ def bust_cache(out):
 
     stamp_dict = dict()
     text = (out / 'index.html').read_text()
-    for name in ('app.js', 'style.css'):
+    for name in ('app.js', 'style.css', 'version.js'):
         digest = hashlib.sha256((out / name).read_bytes()).hexdigest()[:10]
         stamp_dict[name] = digest
         text = text.replace(f'"{name}"', f'"{name}?v={digest}"')
@@ -83,8 +106,7 @@ def bust_cache(out):
 
 
 def hash_path(folder, name_list):
-    """ files a browser cannot serve a stale copy of, by moving each into a
-    directory named for its own contents
+    """Move each file into a directory named for its own contents.
 
     A wheel's filename carries its version, and this package's version does
     not change on every fix -- so the url stayed the same while the file
@@ -116,7 +138,7 @@ def hash_path(folder, name_list):
 
 
 def fetch_vendor(folder):
-    """ downloads the pure-python wheels pyodide doesn't ship """
+    """Download the pure-python wheels pyodide doesn't ship."""
     before_set = set(folder.glob('*.whl'))
 
     subprocess.run(
@@ -135,6 +157,7 @@ def fetch_vendor(folder):
 
 
 def main():
+    """Build the site into --out."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', default=str(ROOT / '_site'),
                         help='directory to build into (default: _site)')
@@ -148,6 +171,7 @@ def main():
     for name in ASSET_TUP:
         shutil.copy(WEB / name, out / name)
 
+    stamp_build(out)
     stamp_dict = bust_cache(out)
 
     # the examples the 'try an example' buttons load: one class of a hundred

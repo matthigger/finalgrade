@@ -36,7 +36,8 @@ jobs:
         run: node --check web/app.js
 
       # the site is the page plus a wheel of this commit, so the browser
-      # always runs the same code the tests just ran
+      # always runs the same code the tests just ran.  GITHUB_SHA, set on
+      # every run, stamps version.js with the commit the footer links to
       - name: build site
         run: python web/build.py --out _site
 
