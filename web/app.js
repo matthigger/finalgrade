@@ -747,8 +747,12 @@ function drawQuick(form) {
  * assignment is worth, what the class did on it, and what you have decided
  * about it, all on its own row.
  *
- * Click an assignment name to waive it, drag onto another to take the best of
- * both, and the last row adds work that has not happened yet.
+ * An assignment name opens a menu of what can be decided about it for the
+ * whole class: leave it out, take the better of it and another, extra
+ * credit.  Dragging one name onto another is a shortcut for the second; a
+ * click never changes anything by itself, because a press that wobbles
+ * under five pixels is still a click.  The last row adds work that has not
+ * happened yet.
  */
 
 const SORT_TUP = [
@@ -822,6 +826,8 @@ function drawWeightTable() {
   // every assignment in one list, graded or not: a table that omits the
   // excluded ones agrees they never existed, and they are the ones you are
   // most likely to want back
+  closeAssMenu();
+
   const rowList = sortRows([
     ...res.row_list,
     ...excluded.map((a) => ({
@@ -907,15 +913,17 @@ function headCell(col) {
 }
 
 function assChip(r, off) {
-  const why = off ? 'waived for everyone — click to put it back'
-    : 'click to waive this assignment, or drag it onto another to take '
-      + 'the best of both';
+  const why = off ? 'left out for everyone — click for options'
+    : 'click for options, or drag onto another assignment to take the '
+      + 'better of both';
 
   return `<span class="chip ass ${off ? 'is-off' : ''}" data-ass="${
     escapeHtml(r.assignment)}" role="button" tabindex="0"
+    aria-haspopup="menu" aria-expanded="false"
     title="${escapeHtml(why)}"><span class="chip-k">${
     escapeHtml(r.assignment)}</span>${r.planned
-      ? '<span class="chip-v">(planned)</span>' : ''}</span>`
+      ? '<span class="chip-v">(planned)</span>' : ''}<span class="caret"
+    aria-hidden="true">▾</span></span>`
     + (r.planned ? `<button type="button" class="x" data-unplan="${
       escapeHtml(r.assignment)}" title="remove this assignment"
       >&times;</button>` : '');
@@ -933,8 +941,13 @@ function extraCell(r) {
 }
 
 function whyNote(r) {
-  return r.excluded_by
-    ? `<div class="row-warn">${escapeHtml(r.excluded_by)}</div>` : '';
+  if (!r.excluded_by) return '';
+  // left out because another assignment takes its score: say where it went
+  const into = ((state.form || {}).sub_list || [])
+    .filter((s) => s.ass_list.includes(r.assignment)).map((s) => s.target);
+  const why = into.length
+    ? `${r.excluded_by}, counted through ${into.join(', ')}` : r.excluded_by;
+  return `<div class="row-warn">${escapeHtml(why)}</div>`;
 }
 
 function maxCell(r) {
@@ -950,7 +963,8 @@ function maxCell(r) {
       <span class="chip-v">${escapeHtml(r.assignment)} = max(${
     escapeHtml([r.assignment, ...from].join(', '))})</span>
       <button type="button" data-unsub="${escapeHtml(r.assignment)}"
-        title="undo this">&times;</button>
+        title="${escapeHtml(`undo: count ${from.join(', ')} on its own again`)
+        }" aria-label="undo this merge">&times;</button>
     </span>` + (open.length
     ? `<button type="button" class="small nag" data-excl-add="${
       escapeHtml(open.join(','))}">also leave out ${
@@ -2441,7 +2455,9 @@ $('weight-table').addEventListener('click', (e) => {
 
   const unsub = e.target.getAttribute('data-unsub');
   if (unsub !== null) {
-    return applyEdit('set_substitute', { target: unsub, ass_list: [] });
+    applyEdit('unmerge', { target: unsub });
+    const chip = assChipEl(unsub);
+    return chip && chip.focus();
   }
 
   const add = e.target.getAttribute('data-excl-add');
@@ -2455,20 +2471,30 @@ $('weight-table').addEventListener('click', (e) => {
 
   if (assDragMoved) return;
   const chip = e.target.closest('[data-ass]');
-  if (chip) toggleExclude(chip.getAttribute('data-ass'));
+  if (chip) toggleAssMenu(chip);
 });
 
 $('weight-table').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter') return;
-  if (e.target.id === 'plan-name' || e.target.id === 'plan-points') {
+  if (e.key === 'Enter'
+      && (e.target.id === 'plan-name' || e.target.id === 'plan-points')) {
     e.preventDefault();
     return addPlanned();
   }
   const chip = e.target.closest('[data-ass]');
-  if (chip) {
+  if (!chip) return;
+  if (e.key === 'Enter' || e.key === 'ArrowDown') {
     e.preventDefault();
-    toggleExclude(chip.getAttribute('data-ass'));
+    openAssMenu(chip);
+  } else if (e.key === ' ') {
+    // opened on the keyup instead: a space released over the menu's first
+    // item would press it
+    e.preventDefault();
   }
+});
+
+$('weight-table').addEventListener('keyup', (e) => {
+  const chip = e.target.closest('[data-ass]');
+  if (chip && e.key === ' ') openAssMenu(chip);
 });
 
 function addPlanned() {
@@ -2529,17 +2555,23 @@ $('weight-table').addEventListener('pointermove', (e) => {
     document.body.appendChild(ghost);
   }
 
-  const over = chipAtSel(e.clientX, e.clientY, '#weight-table [data-ass]');
-  markDrag(over, assDrag.from, e.clientX, e.clientY);
+  markDrag(assDropAt(e.clientX, e.clientY), assDrag.from, e.clientX,
+           e.clientY);
 });
+
+/* An assignment left out for everyone has no grade to raise, so it is no
+ * place to drop another. */
+function assDropAt(x, y) {
+  const over = chipAtSel(x, y, '#weight-table [data-ass]');
+  return over && !over.classList.contains('is-off') ? over : null;
+}
 
 $('weight-table').addEventListener('pointerup', (e) => {
   if (!assDrag) return;
 
   const from = assDrag.from;
   const moved = assDrag.moved;
-  const over = moved
-    ? chipAtSel(e.clientX, e.clientY, '#weight-table [data-ass]') : null;
+  const over = moved ? assDropAt(e.clientX, e.clientY) : null;
   assDrag = null;
   clearDragMarks();
 
@@ -2549,11 +2581,179 @@ $('weight-table').addEventListener('pointerup', (e) => {
 
   const to = over && over.getAttribute('data-ass');
   if (!to || to === from) return;
+  mergeInto(to, from);
+});
 
-  const cur = maxOf(to) || [];
-  applyEdit('set_substitute', {
-    target: to, ass_list: [...new Set([...cur, from])],
-  });
+/* to = max(to, from) for the whole class, with from left out so it stops
+ * counting a second time under its own weight: one edit, so one undo.  The
+ * python side (edit.merge) writes both lines. */
+function mergeInto(to, from) {
+  applyEdit('merge', { target: to, source: from });
+}
+
+/* ------------------------------------------------ the assignment menu */
+
+/* One menu, open on at most one assignment, drawn outside the table so the
+ * table can redraw under it.  It holds every class-wide decision about that
+ * assignment; a student's own waivers stay on the student card. */
+function toggleAssMenu(chip) {
+  const menu = $('ass-menu');
+  if (menu && menu.dataset.ass === chip.getAttribute('data-ass')) {
+    return closeAssMenu(true);
+  }
+  openAssMenu(chip);
+}
+
+function openAssMenu(chip, page) {
+  closeAssMenu();
+  const ass = chip.getAttribute('data-ass');
+
+  const menu = document.createElement('div');
+  menu.id = 'ass-menu';
+  menu.className = 'ass-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', `${ass}, for everyone`);
+  menu.dataset.ass = ass;
+  menu.innerHTML = page === 'merge' ? assMergeHtml(ass) : assMenuHtml(ass);
+  document.body.appendChild(menu);
+
+  const box = chip.getBoundingClientRect();
+  const left = Math.min(box.left, window.innerWidth - menu.offsetWidth - 8);
+  menu.style.left = `${Math.max(4, left) + window.scrollX}px`;
+  menu.style.top = `${box.bottom + 4 + window.scrollY}px`;
+
+  chip.setAttribute('aria-expanded', 'true');
+  const first = menu.querySelector('[role^="menuitem"]');
+  if (first) first.focus();
+}
+
+/* focus goes back to the chip only when the menu had it: a click elsewhere
+ * on the page keeps what it clicked */
+function closeAssMenu(refocus) {
+  const menu = $('ass-menu');
+  if (!menu) return;
+  const ass = menu.dataset.ass;
+  menu.remove();
+
+  const chip = assChipEl(ass);
+  if (!chip) return;
+  chip.setAttribute('aria-expanded', 'false');
+  if (refocus) chip.focus();
+}
+
+function assChipEl(ass) {
+  return $('weight-table').querySelector(
+    `[data-ass="${CSS.escape(ass)}"]`);
+}
+
+function assMenuHtml(ass) {
+  const form = state.form || {};
+  const excl = (form.exclude_list || []).filter((x) => ass.includes(x));
+  const why = (((state.report || {}).excluded_list || [])
+    .find((a) => a.name === ass) || {}).excluded_by;
+  const sub = maxOf(ass);
+  const planned = ((state.grades || {}).row_list || [])
+    .some((r) => r.assignment === ass && r.planned);
+  const extra = isExtra(ass);
+  const item = (act, label, role = 'menuitem') =>
+    `<button type="button" role="${role}" data-act="${act}"${
+      role === 'menuitemcheckbox' ? ` aria-checked="${extra}"` : ''}>${
+      escapeHtml(label)}</button>`;
+
+  const row = [];
+  if (excl.length) {
+    row.push(item('count', 'count it again'));
+    if (excl.some((x) => x !== ass)) {
+      row.push(`<p class="menu-note">also counts ${
+        escapeHtml(excl.join(', '))} again: assignments/exclude matches
+        by fragment</p>`);
+    }
+  } else if (why) {
+    // left out by the completion threshold or its point value, which no
+    // switch on this row can undo
+    row.push(`<p class="menu-note">${escapeHtml(why)}</p>`);
+  } else {
+    row.push(item('leave-out', 'leave out for everyone'));
+    row.push(item('merge-page', `take the better of ${ass} and…`));
+    if (sub) {
+      row.push(item('unmerge', `count ${sub.join(', ')} on its own again`));
+    }
+  }
+  row.push(item('extra', 'extra credit', 'menuitemcheckbox'));
+  if (planned) row.push(item('unplan', 'remove this planned assignment'));
+  return row.join('');
+}
+
+/* The second page: every other assignment, by name.  A list of buttons
+ * rather than a select, because a closed select changes on an arrow key and
+ * a merge is not something to make while scrolling past it. */
+function assMergeHtml(ass) {
+  const cur = maxOf(ass) || [];
+  const res = state.grades || {};
+  const name = [...(res.row_list || []).map((r) => r.assignment),
+                ...((state.report || {}).excluded_list || [])
+                  .map((a) => a.name)]
+    .filter((a) => a !== ass && !cur.includes(a))
+    .sort((a, b) => a.localeCompare(b));
+
+  return `<p class="menu-note">${escapeHtml(ass)} takes each student's
+      better score; the other is left out</p>` +
+    name.map((a) => `<button type="button" role="menuitem"
+      data-act="merge" data-src="${escapeHtml(a)}">${escapeHtml(a)}</button>`)
+      .join('') +
+    `<button type="button" role="menuitem" data-act="back"
+      class="menu-back">back</button>`;
+}
+
+document.addEventListener('click', (e) => {
+  const menu = $('ass-menu');
+  if (!menu) return;
+
+  const btn = e.target.closest('#ass-menu [data-act]');
+  if (!btn) {
+    if (!menu.contains(e.target) && !e.target.closest('[data-ass]')) {
+      closeAssMenu();
+    }
+    return;
+  }
+
+  const ass = menu.dataset.ass;
+  const act = btn.getAttribute('data-act');
+  if (act === 'merge-page' || act === 'back') {
+    return openAssMenu(assChipEl(ass), act === 'back' ? null : 'merge');
+  }
+
+  closeAssMenu();
+  if (act === 'leave-out' || act === 'count') toggleExclude(ass);
+  else if (act === 'merge') mergeInto(ass, btn.getAttribute('data-src'));
+  else if (act === 'unmerge') applyEdit('unmerge', { target: ass });
+  else if (act === 'extra') toggleExtra(ass);
+  else if (act === 'unplan') applyEdit('set_planned', { ass, points: 0 });
+
+  const chip = assChipEl(ass);
+  if (chip) chip.focus();
+});
+
+document.addEventListener('keydown', (e) => {
+  const menu = $('ass-menu');
+  if (!menu || !menu.contains(e.target)) return;
+
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    return closeAssMenu(true);
+  }
+  if (e.key === 'Tab') return closeAssMenu(true);
+
+  const item = [...menu.querySelectorAll('[role^="menuitem"]')];
+  const at = item.indexOf(document.activeElement);
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (step) {
+    e.preventDefault();
+    item[(at + step + item.length) % item.length].focus();
+  } else if (e.key === 'Home' || e.key === 'End') {
+    e.preventDefault();
+    item[e.key === 'Home' ? 0 : item.length - 1].focus();
+  }
 });
 
 $('weight-table').addEventListener('pointercancel', () => {
@@ -2709,7 +2909,8 @@ function markDrag(over, from, x, y) {
  * narrower than what it does. */
 function maxLabel(to, from, perStudent) {
   const cur = perStudent ? studMaxOf(to) : (maxOf(to) || []);
-  return `${to} = max(${[...new Set([to, ...cur, from])].join(', ')})`;
+  const label = `${to} = max(${[...new Set([to, ...cur, from])].join(', ')})`;
+  return perStudent ? label : `${label}, ${from} left out`;
 }
 
 function studMaxOf(ass) {
