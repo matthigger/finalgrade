@@ -31,7 +31,7 @@ from .check import build_report, fmt_makeup, render
 from .policy import F_POLICY_DEFAULT, NAME_PUBLIC, Policy
 from .errors import FinalgradeError
 from .assign_list import match_pattern, normalize, version_label
-from .gradebook import Gradebook, match_set
+from .gradebook import EVERYONE, Gradebook, match_set
 from .inspect import build_table, build_view, histogram
 from .seed import seed_text
 from . import student as student_mod
@@ -272,8 +272,8 @@ def grade(csv_text, yaml_text, name='scope.csv', estimate=False):
 
     with _Csv(csv_text, name) as f_csv:
         try:
-            (gradebook, df_grade, df_raw, log, policy, relaxed_dict), \
-                warn_list = _warn_list(
+            (gradebook, df_grade, df_raw, log, policy, relaxed_dict,
+             override_hit), warn_list = _warn_list(
                     lambda: _grade_twice(policy, f_csv, estimate=estimate))
         except FinalgradeError as e:
             return dict(ok=False, error=str(e), warn_list=[])
@@ -297,7 +297,8 @@ def grade(csv_text, yaml_text, name='scope.csv', estimate=False):
         thresh_list=_thresh_list(policy.grade_thresh),
         student_list=_graded_student_list(gradebook, df_grade, policy,
                                           prepare_log=log,
-                                          relaxed_dict=relaxed_dict),
+                                          relaxed_dict=relaxed_dict,
+                                          override_hit=override_hit),
         row_list=build_table(gradebook, policy))
 
     out.update(build_view(gradebook, policy, df_grade, df_raw))
@@ -683,10 +684,13 @@ def _grade_twice(policy, f_csv, estimate=False):
         policy (Policy): the policy averaged with; the estimate's copy
             when estimate is True
         relaxed_dict (dict): see _estimate_policy; {} unless estimate
+        override_hit (dict): who -> {name: [assignments it matched]}, as
+            Policy.prepare fills it
     """
     gradebook = Gradebook.from_file(f_csv)
     log = dict()
-    policy.prepare(gradebook, log=log)
+    override_hit = dict()
+    policy.prepare(gradebook, log=log, override_hit=override_hit)
     relaxed_dict = dict()
     if estimate:
         policy, relaxed_dict = _estimate_policy(policy, gradebook)
@@ -699,7 +703,8 @@ def _grade_twice(policy, f_csv, estimate=False):
     # off, so the two differ by the policy and nothing else
     df_raw = average(cat_drop_dict=dict(), cat_keep_dict=dict(),
                      cat_late_dict=dict())
-    return gradebook, df_grade, df_raw, log, policy, relaxed_dict
+    return (gradebook, df_grade, df_raw, log, policy, relaxed_dict,
+            override_hit)
 
 
 def _estimate_policy(policy, gradebook):
@@ -788,12 +793,34 @@ def _version_dict(policy, ass_list, gradebook=None):
 
 
 def _graded_student_list(gradebook, df_grade, policy, prepare_log=None,
-                         relaxed_dict=None):
-    """ one row per student: who they are and what they got """
+                         relaxed_dict=None, override_hit=None):
+    """List one record per student: who they are and what they got.
+
+    Args:
+        gradebook (Gradebook): prepared
+        df_grade (pd.DataFrame): average_full's output
+        policy (Policy): the policy averaged with
+        prepare_log (dict): email -> what prepare did to them
+        relaxed_dict (dict): see _estimate_policy
+        override_hit (dict): who -> {name: [assignments it matched]}
+
+    Returns:
+        student_list (list): one dict per student; ass_list as
+            _student_ass_list builds it
+    """
     meta = gradebook.df_meta
     cat_list = list(policy.cat_weight_dict)
     late_dict, day_dict = late_detail(gradebook, policy)
     count_dict = count_frame_dict(gradebook, policy)
+    # every weighted category, for which scores are part of each mean; no
+    # weights is one category of everything, as average() reads it
+    count_all = count_frame_dict(gradebook, policy,
+                                 cat_iter=policy.cat_weight_dict or {'': 1})
+    extra_set = match_set(gradebook.ass_list, policy.extra_list)
+    hit_dict = {gradebook._resolve_email(who)
+                if who != EVERYONE else EVERYONE: {
+                    ass for hit in name_dict.values() for ass in hit}
+                for who, name_dict in (override_hit or {}).items()}
     log_dict = build_log(gradebook, policy, df_grade,
                          log=prepare_log, late_dict=late_dict,
                          relaxed_dict=relaxed_dict)
@@ -821,7 +848,11 @@ def _graded_student_list(gradebook, df_grade, policy, prepare_log=None,
                 gradebook, policy, email, row, day_dict.get(str(email), {}),
                 counted_set(count_dict, email),
                 late_cat_set=frozenset(policy.cat_late_dict),
-                version_dict=version_dict),
+                version_dict=version_dict,
+                in_mean=counted_set(count_all, email),
+                extra_set=extra_set,
+                override_set=hit_dict.get(EVERYONE, set())
+                | hit_dict.get(email, set())),
             late_dict={cat: d.get(email) for cat, d in late_dict.items()},
             late_day_dict=day_dict.get(str(email), {}),
             note=policy.note_dict.get(str(email), ''),
@@ -837,12 +868,29 @@ def _cat_of(policy, ass):
 
 def _student_ass_list(gradebook, policy, email, row, day_dict,
                       counted=frozenset(), late_cat_set=frozenset(),
-                      version_dict=None):
-    """ one record per assignment for one student, with why it is what it is
+                      version_dict=None, in_mean=frozenset(),
+                      extra_set=frozenset(), override_set=frozenset()):
+    """List one record per assignment for one student, with why it is so.
 
     A zero on screen can mean three different things -- nothing handed in, a
     submission that earned nothing, or work that was waived -- and a student
     asking about their grade is usually asking which.
+
+    Args:
+        counted (set): assignments counted in a late-penalty category
+        late_cat_set (set): categories with a late penalty
+        version_dict (dict): see _version_dict
+        in_mean (set): assignments part of their category's mean, after
+            drop_low / keep_high (get_count_idx)
+        extra_set (set): extra credit assignments
+        override_set (set): assignments an override set for this student
+
+    Returns:
+        ass_list (list): one dict per assignment:
+
+            {name, category, late_counts, late_cat, late_minutes, perc,
+             submitted, waived, late_days, late_waived, planned, points,
+             also, counted, extra, override}
     """
     alias = gradebook.version_of
     waived = {alias.get(a, a) for a in
@@ -882,7 +930,10 @@ def _student_ass_list(gradebook, policy, email, row, day_dict,
             planned=ass in gradebook.planned_list,
             points=float(gradebook.points[ass]),
             # the other versions this score stands for (_version_dict)
-            also=list((version_dict or {}).get(ass, ()))))
+            also=list((version_dict or {}).get(ass, ())),
+            counted=ass in in_mean,
+            extra=ass in extra_set,
+            override=ass in override_set))
     return out_list
 
 

@@ -1086,3 +1086,49 @@ class TestEstimateKeepHigh:
         res = web.grade(csv_text, YAML_STD, estimate=True)
 
         assert not res['ok'] and 'one student' in res['error']
+
+
+class TestCountedField:
+    """ each assignment says whether it is part of its category's mean """
+
+    def ass_dict(self, yaml_text, score_dict):
+        sheet = web.student_sheet(yaml_text)
+        csv = web.what_if(sheet['csv'], yaml_text, json.dumps(score_dict),
+                          name='you.csv')['csv']
+        res = web.grade(csv, yaml_text, 'you.csv', estimate=True)
+        assert res['ok'], res['error']
+        return {a['name']: a for a in res['student_list'][0]['ass_list']}
+
+    def test_keep_high_leaves_the_worst_out(self):
+        ass = self.ass_dict(KEEP_YAML,
+                            {'puzzle1': 9, 'puzzle2': 5, 'puzzle3': 7})
+
+        assert ass['puzzle1']['counted'] and ass['puzzle3']['counted']
+        assert not ass['puzzle2']['counted']
+
+    def test_a_blank_is_not_counted(self):
+        ass = self.ass_dict(KEEP_YAML, {'hw1': 8})
+
+        assert ass['hw1']['counted']
+        assert not ass['hw2']['counted']
+        assert not ass['puzzle1']['counted']
+
+    def test_drop_low_leaves_the_lowest_out(self):
+        yaml_text = KEEP_YAML.replace('  keep_high:\n    puzzle: 2\n',
+                                      '  drop_low:\n    hw: 1\n')
+        ass = self.ass_dict(yaml_text, {'hw1': 8, 'hw2': 3})
+
+        assert ass['hw1']['counted'] and not ass['hw2']['counted']
+
+    def test_extra_credit_is_marked(self):
+        ass = self.ass_dict(KEEP_YAML, {'puzzle1': 9, 'puzzle_bonus': 1})
+
+        assert ass['puzzle_bonus']['extra'] and ass['puzzle_bonus']['counted']
+        assert not ass['puzzle1']['extra']
+
+    def test_an_override_is_marked(self):
+        yaml_text = KEEP_YAML + 'override:\n  everyone:\n    hw2: 1.0\n'
+        ass = self.ass_dict(yaml_text, {'hw1': 8})
+
+        assert ass['hw2']['override'] and ass['hw2']['counted']
+        assert not ass['hw1']['override']
