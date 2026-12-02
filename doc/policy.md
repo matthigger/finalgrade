@@ -56,6 +56,8 @@ Only each student's 2 highest puzzle scores count, however many they attempted. 
 
 **A student short of the number is averaged over zeros.** The count is what is required: one puzzle at 90% and nothing else is 45%, not 90%. Mostly this needs no thought, because an assignment nobody handed in already reads as a 0 in your export. It holds for the slots that don't, too — a waived, Canvas-excused or not-yet-graded assignment is counted as a zero where a student has nothing else to make the number up with.
 
+A student's own score sheet is the exception: it is an estimate over what they have entered, so there it keeps the best 2 of the scores entered (see [student.md](student.md#blank-is-not-zero)).
+
 `drop_low` and `keep_high` are mutually exclusive — a category takes one rule or the other, and a policy that sets both on one category is refused. Which of a student's scores count is one question with one answer.
 
 Four things follow:

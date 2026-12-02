@@ -1337,11 +1337,7 @@ function scoreRows(graded, chipOf) {
 
 /* Clicking one waives it: the thing an instructor came here to do. */
 function scoreGrid(graded, stud) {
-  // a merged-away makeup is the instructor's one decision, made in the
-  // table; it is only the student's sheet that needs a box to type it in
-  const block = scoreRows({
-    ...graded, ass_list: graded.ass_list.filter((a) => !a.merged_into),
-  }, scoreChip);
+  const block = scoreRows(graded, scoreChip);
 
   return `<div class="waive-row block">
     <span class="field-k">scores <span class="sub">click to waive, drag
@@ -1401,19 +1397,23 @@ function whatIfBox(a) {
     ? '' : Math.round(a.perc * points * 100) / 100;
   const value = supposed ? state.whatIf[a.name] : earned;
 
-  const said = a.merged_into
-    ? `counts through ${a.merged_into}: the better of the two is used`
-    : a.planned ? 'not assigned yet — suppose a score'
+  const said = a.planned ? 'not assigned yet — suppose a score'
     : !a.submitted ? 'nothing handed in, so it counts as zero'
       : 'what you were given';
-  const why = `${said}. click to waive it, drag onto another to take the `
-    + 'best of both, or type a different score';
+  // one box per version set: the student sat one version, and types its
+  // score here whichever it was
+  const also = (a.also || []).length
+    ? `also ${a.also.join(', ')}: type the score of the version you sat. `
+    : '';
+  const why = `${also}${said}. click to waive it, drag onto another to take `
+    + 'the best of both, or type a different score';
 
   return `<span class="chip score whatif${supposed ? ' is-supposed' : ''}${
     a.planned ? ' is-planned' : ''}${
     !supposed && !a.submitted ? ' is-missing' : ''}"
     data-score="${escapeHtml(a.name)}" title="${escapeHtml(why)}">
-    <span class="chip-k">${escapeHtml(a.name)}</span>
+    <span class="chip-k">${escapeHtml(a.name)}${(a.also || []).length
+    ? ' <span class="chip-also">any version</span>' : ''}</span>
     <span class="chip-v"><input type="number" step="any" min="0"
       data-whatif="${escapeHtml(a.name)}" value="${value}"
       placeholder="—" aria-label="${escapeHtml(a.name)} score">
@@ -1992,7 +1992,10 @@ function clearGrades() {
 }
 
 function runGrades() {
-  const res = toJs(state.api.grade(gradedCsv(), state.yaml, state.name));
+  // a student's sheet is an estimate: keep highest counts only what they
+  // have entered (web.grade)
+  const res = toJs(state.api.grade(gradedCsv(), state.yaml, state.name,
+                                   !!state.sheet));
 
   if (!res.ok) {
     state.grades = null;
@@ -2937,7 +2940,12 @@ function policySummary(form, graded) {
     const n = nDict[c.name] || 0;
     part.push(`${n} ${plural(n, 'assignment')}`);
     if (c.drop_low) part.push(`lowest ${c.drop_low} dropped`);
-    if (c.keep_high) part.push(`best ${c.keep_high} count`);
+    if (c.keep_high) {
+      // the sheet's estimate leaves out blanks here too (web.grade)
+      part.push(state.sheet
+        ? `best ${c.keep_high} of what you have entered`
+        : `best ${c.keep_high} count`);
+    }
     if (c.late) {
       const late = c.late;
       let text = `late: −${pctOf(late.penalty_per_day)}% per day`;
@@ -3077,7 +3085,10 @@ function gsResultHtml(res) {
     + list(res.zeroed, 'set to 0 (no submission, past due)')
     + list(res.blank, 'on your page with no score yet (not graded, or '
       + 'not due)')
-    + list(res.missing, 'not on your page (e.g. other quiz versions)')
+    + list(Object.entries(res.merged || {}).map(([src, target]) =>
+      `${src} into ${target}`), 'other versions, filled into their '
+      + "question's box")
+    + list(res.missing, 'not on your page')
     + list(res.unmatched_page, 'on your page but not in this course\'s '
       + 'policy');
 }
