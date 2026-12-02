@@ -358,6 +358,60 @@ class TestSubstitute:
         assert cfg(out).sub_dict == {}
 
 
+class TestMerge:
+    def test_source_is_left_out(self):
+        """ one step: the source counts through the target, not twice """
+        out = edit.apply('', 'merge', dict(target='exam2a', source='exam2b'))
+
+        assert cfg(out).sub_dict == {'exam2a': ['exam2b']}
+        assert cfg(out).remove_list == ['exam2b']
+
+    def test_adds_to_an_existing_substitution(self):
+        out = edit.apply(YAML_FULL, 'merge',
+                         dict(target='quiz1', source='quiz1 v3'))
+
+        assert cfg(out).sub_dict == {'quiz1': ['quiz1v2', 'quiz1v3']}
+        assert '# the homeworks' in out
+
+    def test_an_exclusion_already_covering_it_is_kept(self):
+        text = 'assignments:\n  exclude:\n    - exam2\n'
+        out = edit.apply(text, 'merge', dict(target='exam1', source='exam2b'))
+
+        assert cfg(out).remove_list == ['exam2']
+
+    def test_unmerge_counts_the_source_again(self):
+        text = 'assignments:\n  exclude:\n    - hw9\n'
+        out = edit.apply(text, 'merge', dict(target='exam2a', source='exam2b'))
+        out = edit.apply(out, 'unmerge', dict(target='exam2a'))
+
+        assert cfg(out).sub_dict == {}
+        assert cfg(out).remove_list == ['hw9']
+
+    def test_unmerge_keeps_a_fragment(self):
+        """ a fragment leaves out more than the source, so it stays """
+        text = ('assignments:\n  exclude:\n    - exam2\n'
+                '  substitute:\n    exam1:\n      - exam2b\n')
+        out = edit.apply(text, 'unmerge', dict(target='exam1'))
+
+        assert cfg(out).sub_dict == {}
+        assert cfg(out).remove_list == ['exam2']
+
+    def test_grades_match_the_two_step_policy(self, tmp_path):
+        """ the page's one step grades what the documented yaml grades """
+        import pathlib
+        f_scope = pathlib.Path(__file__).parent / 'scope.csv'
+        merged = edit.apply('', 'merge', dict(target='hw3', source='hw2'))
+        by_hand = ('assignments:\n  substitute:\n    hw3:\n      - hw2\n'
+                   '  exclude:\n    - hw2\n')
+
+        def grade(text):
+            return web.grade(f_scope.read_text(), text, 'scope.csv')
+
+        assert grade(merged)['ok'] and grade(merged) == grade(by_hand)
+        assert 'hw2' not in {r['assignment']
+                             for r in grade(merged)['row_list']}
+
+
 class TestGradeThresh:
     def test_written_highest_first(self):
         out = edit.apply('', 'set_grade_thresh', dict(thresh_list=[

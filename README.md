@@ -37,7 +37,8 @@ save.
   towards what was available.
 - **Makeups and retakes** — drag one score onto another to take the better of
   the two, for the makeup only one student sat, without inventing a
-  course-wide rule for it.
+  course-wide rule for it.  Drag one assignment onto another for the whole
+  class: it takes the better score and the other is left out, in one step.
 - **Work you haven't set yet** — write a whole term's policy in one sitting;
   planned assignments count for nobody until the real column arrives.
 - **Letter grades** — editable cutoffs, sensible defaults.
