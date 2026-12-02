@@ -31,29 +31,15 @@
       <p class="tagline student-link-only">Your grade, worked out from the
         policy your instructor posted. Nothing you type leaves this
         browser.</p>
-      <p class="tagline">Final grades from a Gradescope or Canvas export —
-        category weights, dropped lowests, best&#8209;n&#8209;of&#8209;m,
-        late penalties, per&#8209;student waivers.</p>
+      <p class="tagline">Final grades from a Gradescope or Canvas export:
+        category weights, dropped scores, late penalties, waivers.</p>
       <ul class="intro">
-        <li>
-          <strong>Students:</strong> drop the
-          <code>policy_PUBLIC.yaml</code> your instructor posted, type in
-          your scores, and see the grade they add up to.
-        </li>
-        <li>
-          <strong>Instructors:</strong> Drop your class's grade spreadsheet in
-          and build your <code>policy.yaml</code> file which encapsulates
-          everything else needed to produce final grades.
-        </li>
-        <li>
-          <strong>Note:</strong> No data is uploaded or stored: Good news for
-          grade security but make sure you download your
-          <code>policy.yaml</code> so you can pick up where you left off.
-        </li>
+        <li>Drop in your gradebook and build your grading policy. Nothing
+          is uploaded or stored, so save the policy file to pick up where
+          you left off.</li>
+        <li>Copy the student link and post it: each student sees their own
+          grade under your policy.</li>
       </ul>
-
-      <p class="tagline">The same code can also be run on the command
-        line.</p>
     </div>
 
     <div id="drop" class="drop">
@@ -72,12 +58,7 @@
         <button type="button" id="demo" class="link">gradescope</button> or
         <button type="button" id="demo-canvas" class="link">canvas</button>
       </p>
-      <p class="drop-sub">or see it
-        <button type="button" id="demo-student" class="link">as a student</button>
-        — an example <code>policy_PUBLIC.yaml</code>
-      </p>
-      <!-- more than one, because a student returning to their work brings
-           two: the policy they were posted and the scores they saved -->
+      <!-- more than one: a gradebook and its policy can arrive together -->
       <input type="file" id="file" accept=".csv,.yaml,.yml" multiple hidden>
     </div>
   </div>
@@ -284,6 +265,7 @@
 
 <footer>
   <p><a href="https://github.com/matthigger/finalgrade">Source on GitHub</a>
+    &middot; also on the command line: <code>pip install finalgrade</code>
     &middot;
     <span id="build"></span></p>
 </footer>

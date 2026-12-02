@@ -1508,7 +1508,12 @@ body.student-link .student-link-only:not([hidden]) { display: block; }
 
 body.student-link .intro,
 body.student-link .tagline:not(.student-link-only),
-body.student-link #drop { display: none; }
+body.student-link #drop,
+body.student-link #head-toggle { display: none; }
+
+/* a student has nothing to save (the browser keeps their typing) and no
+   policy edits worth undoing, so the bar has nothing for them */
+body.solo #savebar { display: none; }
 
 body.student-link header { padding: 1.2rem 0 .8rem; }
 

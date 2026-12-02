@@ -48,16 +48,13 @@ save.
   attachment for the email asking why a grade is what it is.
 - **Notes** — free text on a student, stored beside the waiver it explains, so
   the reason outlives the email thread.
-- **A student's own copy** — post one `policy_PUBLIC.yaml` for the class, with
-  every student taken out of it and the term's work written in. A student drops
-  it on the same page and types their own scores; same code, same answer as
-  your run, plus what a score on work you haven't graded yet would do to it.
-  Work left blank counts for nobody, so the sheet is useful in week six. Your
-  own file is `policy_PRIVATE.yaml`, because it names students. A student you
-  singled out sets their own waiver, days late or extra late days with the
-  same controls you use. Or post it as a link instead: *copy student link*
-  carries the whole file in the link, opens straight onto the score sheet,
-  and the student's browser keeps what they type. See
+- **A student link** — *copy student link* and post it for the class. It
+  carries your policy with every student taken out and the term's work
+  written in: student names and student-specific adjustments (waivers, extra
+  late days, notes) are left out. A student opens it, pastes their Gradescope
+  course page or types their scores, and sees their own grade: same code,
+  same answer as your run, plus what a score on work you haven't graded yet
+  would do to it. Their browser keeps what they type. See
   [doc/student.md](doc/student.md).
 - **Inspect** — the distribution of any category or assignment, before and
   after your policy, where hovering a bar names the students in it. Not "what

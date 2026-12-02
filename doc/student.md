@@ -5,31 +5,25 @@ provokes is *what would it take*. Both are arithmetic you have already
 written down. This is how to hand a student the arithmetic instead of
 answering it one email at a time.
 
-One file does it: **`policy_PUBLIC.yaml`, posted once** — your policy with
-every student taken out of it and the term's work written into it. It is the
-same file for the whole class, so it goes on the course website and stays
-there.
+One link does it: **copy student link**, in the bar at the top of the page.
+It holds your policy with every student taken out of it and the term's work
+written into it, so it is the same link for the whole class: it goes on the
+course website and stays there. Student names and student-specific
+adjustments (waivers, extra late days, notes) are left out. The policy rides
+in the part of the link after the `#`, which a browser never sends to any
+server.
 
-**Or post a link.** *copy student link*, beside `policy_PUBLIC.yaml` in your
-files, puts the same file into the link itself, compressed into the part after
-the `#` (which a browser never sends to any server). Opening it goes straight
-to a page holding only the student's score sheet: nothing to download, nothing
-to drop, and it works on a phone.
-
-Your own working file is `policy_PRIVATE.yaml`: it names students, so it is
-the one that must not be handed out. The names are the whole guard — you
-cannot post the wrong one by accident when the wrong one says PRIVATE.
-
-A student drops the posted file on
-[matthigger.github.io/finalgrade](https://matthigger.github.io/finalgrade)
-and **types their own scores in**. (The page's *see it as a student* link
-loads an example of one, if you want to look at what they will see before
-posting anything.) Neither gradescope nor canvas gives a
-student an export of their own grades worth reading, so the scores come from
-the student, and the posted policy is what says which scores there are to
-type. The page then shows what they come to: what was late and what it cost,
+Opening it goes straight to a page holding only the student's score sheet:
+nothing to download, nothing to drop, and it works on a phone. Neither
+gradescope nor canvas gives a student an export of their own grades worth
+reading, so the scores come from the student (pasted from their Gradescope
+page, or typed), and the policy in the link is what says which scores there
+are. The page then shows what they come to: what was late and what it cost,
 which scores were dropped, how the categories combined, and the log of how
 the number was arrived at.
+
+Your own working file is `policy_PRIVATE.yaml`: it names students, so it is
+never handed out.
 
 Nothing is uploaded anywhere. The page runs Python in the browser tab, on
 their computer, the same as it does for you.
@@ -58,11 +52,13 @@ awkward.
 
 ## Writing the file
 
-In the browser it is **Save for the class**, in the bar at the top of the
-page, beside the **Save policy** for the private file it is made from — which
-is where the choice of which one to hand out actually gets made.
+In the browser there is no file to write: the link is built from your policy
+each time you copy it, so it cannot go stale against it. Copy it again after
+changing the policy, and post the new one.
 
-On the command line:
+The command line writes the same public policy as a file, which a student
+can drop on the page instead of opening a link:
+
 
 ```bash
 finalgrade student scope.csv --policy policy_PRIVATE.yaml
@@ -160,19 +156,15 @@ a new posted policy starts a new sheet. *clear my scores*, under the sheet,
 forgets it. Nothing is sent anywhere, and a browser that keeps nothing (a
 private window) says so.
 
-For another browser or device, the page also offers one file:
-**`you.csv`**, their scores. It is a gradebook of one student, so dropping it
-back in alongside the policy is read as their own grade and their typing comes
-back with it.
+Students download nothing. A file of their scores would be one more thing to
+keep track of for no gain, since the browser already keeps them; on another
+browser or device they paste their Gradescope page in again.
 
-The per-student breakdown — every category mean, what was late and what it
-cost, what was waived — is yours rather than theirs. It explains what is
+The per-student breakdown (every category mean, what was late and what it
+cost, what was waived) is yours rather than theirs. It explains what is
 already on the screen in front of them, and it records no scores, so it cannot
 be read back in; uploading one by mistake gets a message saying which file was
 wanted.
-
-Their adjustments live in the policy rather than the sheet, so a student who
-moves to another browser and added a waiver saves the `policy.yaml` too.
 
 An **adjustments** block lists everything the estimate is assuming about them
 in particular. It is worth showing even when it is empty — an

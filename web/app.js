@@ -121,9 +121,8 @@ const NEED_POLICY = 'This is one student\'s row, so it is being read as ' +
   'one is not yours.';
 
 /* What a student's sheet is called.  It is a gradebook of one student, so
- * dropping it back in is read as their own grade -- which is why it is the
- * only file the student's page offers, and why it keeps a name they will
- * recognise when they come to look for it. */
+ * one dropped in is still read as their own grade, though the page no longer
+ * offers it: what they type is kept in the browser instead. */
 const SHEET_NAME = 'you.csv';
 
 /* The name the package writes it under, so that the page and the command line
@@ -415,7 +414,7 @@ function useCsv(name, text, opt) {
   // typed
   const nAss = (opt && opt.nAss) || 0;
   state.facts = sheet
-    ? `your own scores, ${nAss} ${plural(nAss, 'assignment')} to fill in`
+    ? `${nAss} ${plural(nAss, 'assignment')} to fill in`
     : `${info.source}, ${info.n_student} ` +
       `${plural(info.n_student, 'student')}, ` +
       `${info.ass_list.length} ${plural(info.ass_list.length, 'assignment')}`;
@@ -1269,9 +1268,9 @@ function drawStudent(form) {
     <div class="stud-card">
       <div class="stud-head">
         ${studHeadName(stud)}
-        ${graded ? `<button type="button" class="link stud-file"
-          id="stud-csv">${escapeHtml(
-    state.solo ? `save ${SHEET_NAME}` : studentFile(stud))}</button>` : ''}
+        ${graded && !state.solo ? `<button type="button" class="link
+          stud-file" id="stud-csv">${escapeHtml(studentFile(stud))}</button>`
+          : ''}
         ${graded
           ? `<span class="stud-grade">${delta(stud, graded)}${pct(graded.mean)}
               <span class="stud-letter">${escapeHtml(graded.letter)}</span>
@@ -2426,55 +2425,32 @@ function drawFiles() {
   drawHead();
   if (!loaded) return ($('files').innerHTML = '');
 
+  // a student's sheet is no file they made or keep, so it goes unnamed
   $('savebar-src').innerHTML = '<span class="savebar-name">'
-    + `${escapeHtml(state.name)}</span><span class="savebar-facts">`
+    + `${escapeHtml(state.sheet ? 'your grade' : state.name)}</span>`
+    + '<span class="savebar-facts">'
     + `${escapeHtml(state.facts || '')}</span>`;
   $('undo').disabled = !state.undoList.length;
   $('redo').disabled = !state.redoList.length;
 
   const part = [];
 
-  // a student's scores live in this csv and nowhere else, so it is the
-  // first thing they have to save.  an instructor already has their export
-  if (state.solo) {
-    part.push(fileRow({
-      key: 'csv', label: 'Save your scores', name: state.name, primary: true,
-      // kept in this browser is not at risk, so it is not unsaved either
-      dirty: gradedCsv() === state.savedCsv ? ''
-        : state.stored ? 'kept in this browser' : 'unsaved scores',
-      note: 'save this to pick up where you left off',
-    }));
-  }
-
-  // no row for a file that does not exist yet: a student who has dropped
-  // their scores in and is waiting on the policy has nothing here to link
-  if (state.yaml) {
+  // a student has nothing to save: what they type, days late and
+  // adjustments included, is kept in this browser (storeStudentWork).  no
+  // row either for a file that does not exist yet
+  if (state.yaml && !state.solo) {
     part.push(fileRow({
       key: 'yaml', label: 'Save policy', name: state.policyName,
-      primary: !state.solo,
+      primary: true,
       dirty: isDirty() ? 'unsaved changes'
         : state.yaml === state.savedYaml ? 'saved' : '',
-      tag: state.solo ? '' : 'private',
-      note: state.solo
-        ? 'the policy you were given, and any adjustments you added'
-        : 'the whole policy; names students, so keep it',
+      tag: 'private',
+      note: 'the whole policy; names students, so keep it',
     }));
   }
 
-  // the same policy with every student taken out of it.  offered beside the
-  // file it is made from rather than among the exports, because the choice a
-  // reader makes here is which of the two to hand out -- and built when asked
-  // for, since a copy kept around would go stale against the one above it.
-  // anything else for handing to the class belongs in this same group
-  if (state.grades && !state.solo) {
-    part.push(fileRow({
-      key: 'public', label: 'Save for the class', name: NAME_PUBLIC,
-      tag: 'public',
-      note: 'no student names or adjustments; post it so students can '
-        + 'estimate their own grades',
-    }));
-  }
-
+  // students get the policy only as a link: the same policy with every
+  // student taken out, built when asked for so it cannot go stale
   if (state.grades && !state.solo) part.push(studentLinkRow());
 
   if (state.canvasText && !state.sourceIsCanvas) {
@@ -2757,8 +2733,7 @@ async function openStudentLink() {
   } catch (err) {
     document.body.classList.remove('student-link');
     return showPickError('This student link is damaged, perhaps cut short '
-      + 'when it was pasted. Ask for it again, or drop the '
-      + `${NAME_PUBLIC} file here instead.`);
+      + 'when it was pasted. Ask your instructor for it again.');
   }
 
   useStudentYaml(NAME_PUBLIC, text);
@@ -2768,10 +2743,12 @@ async function openStudentLink() {
 
 /* one more row of the files line, beside the policy it encodes */
 function studentLinkRow() {
-  return '<span class="file-row"><button type="button" class="link" '
-    + 'id="student-link">copy student link</button><span class="file-note">'
-    + `the same ${NAME_PUBLIC} as a link, which opens straight onto a score `
-    + 'sheet</span></span>';
+  return '<div class="file-row is-public"><button type="button" '
+    + 'class="small" id="student-link">Copy student link</button>'
+    + '<span class="file-tag is-public">public</span>'
+    + '<span class="file-note">post it for the class: each student sees '
+    + 'their own grade. Student names and student-specific adjustments '
+    + '(waivers, extra late days, notes) are left out.</span></div>';
 }
 
 /* The link is shown as well as copied: a clipboard the browser refuses is
@@ -2912,7 +2889,7 @@ function storeNote() {
   if (!state.studentKey) return '';
   if (!state.stored) {
     return '<p class="hint store-note">This browser is not keeping what you '
-      + `type, so save ${SHEET_NAME} to keep it.</p>`;
+      + 'type (a private window?), so it is gone once this tab closes.</p>';
   }
   return '<p class="hint store-note">What you type is kept in this browser '
     + 'only, and comes back when you reopen this page. <button type="button" '
@@ -3108,8 +3085,8 @@ function gsResultHtml(res) {
 function importGradescopeFile(name, text) {
   if (!state.solo || !state.yaml) {
     return showPickError(`${name} looks like a saved Gradescope page, which `
-      + `fills in a student's own score sheet: open the ${NAME_PUBLIC} `
-      + 'first, then drop it.');
+      + "fills in a student's own score sheet: open your instructor's "
+      + 'student link first, then drop it there.');
   }
   importGradescopePage(text, '');
   const el = $('gs-import');
@@ -3232,33 +3209,8 @@ function useExample(name) {
   });
 }
 
-/* The other half of the same course: what its instructor would post for it,
- * which is all a student is given.  Loading it is the student's way in, so it
- * goes through the same door a dropped file does.
- *
- * The gradebook is cleared first, because the button promises the student's
- * page and a policy dropped onto a class is a different act entirely.  That
- * makes this the one example that replaces the file being edited, so unsaved
- * work is refused rather than carried off. */
-function useExamplePolicy(name) {
-  if (isDirty()) {
-    return showPickError('Your policy has unsaved changes, and the student '
-      + 'example would replace it. Save it first (Save policy, at the top).');
-  }
-
-  return afterReady('the example', async () => {
-    const res = await fetch(name);
-    state.csv = null;
-    state.canvasText = null;
-    useYaml(name, await res.text());
-  });
-}
-
 $('demo').addEventListener('click', () => useExample('ex_gradescope.csv'));
 $('demo-canvas').addEventListener('click', () => useExample('ex_canvas.csv'));
-$('demo-student').addEventListener('click',
-                                   () => useExamplePolicy(
-                                     'ex_policy_public.yaml'));
 
 $('quick').addEventListener('click', (e) => {
   const cat = e.target.getAttribute('data-cat');
@@ -4141,7 +4093,11 @@ $('mode').addEventListener('click', (e) => {
  *
  * The browser picks the wording; nothing said here is shown. */
 window.addEventListener('beforeunload', (e) => {
-  if (!state.csv || !isDirty()) return;
+  // a student's typing is at risk only where the browser keeps nothing
+  if (state.solo) {
+    if (state.stored || !(Object.keys(state.whatIf).length
+        || Object.keys(state.whatIfDay).length)) return;
+  } else if (!state.csv || !isDirty()) return;
   e.preventDefault();
   // older browsers want the property set, and one of the two always lands
   e.returnValue = '';
