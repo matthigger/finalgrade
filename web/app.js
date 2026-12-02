@@ -1428,7 +1428,6 @@ function drawSoloCard(form, stud, graded) {
       ${soloHead(stud, graded, catList)}
       ${graded ? legendHtml() : ''}
       <div class="cat-folds">${fold}</div>
-      ${graded && hasEntered() ? gradeSum(graded, catList) : ''}
       ${adjustBlock(form, stud)}
       ${graded ? adjustForm(form, stud, graded) : ''}
       ${graded ? auditLog(graded) : ''}
@@ -1672,30 +1671,6 @@ function catFoot(c, list, graded) {
     share(c.weight_frac)} of the grade`);
 
   return `<p class="cf-foot">${line.join('<br>')}</p>`;
-}
-
-/* The categories into the grade, as one sum.  A category with nothing in
- * it is left out and the rest scaled up to fill its share, which is what
- * average() does; the line says so when it happens. */
-function gradeSum(graded, catList) {
-  const used = catList.filter((c) => graded.cat_dict[c.name] != null
-    && c.weight_frac != null);
-  if (!used.length || graded.mean == null) return '';
-
-  const wSum = used.reduce((t, c) => t + c.weight_frac, 0);
-  const total = used.reduce(
-    (t, c) => t + c.weight_frac * graded.cat_dict[c.name], 0);
-  if (Math.abs(total / wSum - graded.mean) > 5e-4) return '';
-
-  const term = used.map((c) => `${share(c.weight_frac)} × ${
-    pct(graded.cat_dict[c.name])}`).join(' + ');
-  const scale = wSum < 1 - 1e-9
-    ? ` = ${pct(total)} of the ${share(wSum)} entered, scaled to ${
-      pct(graded.mean)}`
-    : ` = ${pct(graded.mean)}`;
-
-  return `<p class="grade-sum"><span class="field-k">your grade</span>
-    ${escapeHtml(term + scale)}</p>`;
 }
 
 /* Where a student says what they were told about themselves: a waiver, a

@@ -1590,14 +1590,6 @@ details.cat-fold.reveal .cf-foot { animation-delay: .3s; }
 }
 .cf-foot b { color: var(--ink); }
 
-.grade-sum {
-  margin: .7rem 0 0;
-  font-size: .82rem;
-  color: var(--ink-soft);
-  font-variant-numeric: tabular-nums;
-}
-.grade-sum .field-k { margin-right: .5rem; }
-
 /* a student's own additions, and the small way in to adding one */
 /* neutral here: amber on this card means late, and nothing else */
 .solo-card .chip.is-adjust { background: var(--panel);
