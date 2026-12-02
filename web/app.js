@@ -91,7 +91,22 @@ const state = {
   // the csv the grades are computed from: the one that was loaded, with
   // those entries written in.  the same string when there are none
   csvGraded: null,
+  // a student's scores as they last existed in a file: the sheet as it was
+  // loaded, then whatever was last saved.  what "unsaved scores" measures
+  savedCsv: null,
+  // the policy versions before and after the one in force, oldest first,
+  // each {yaml, name}.  every edit is a whole new document, so going back is
+  // swapping one in rather than reversing anything
+  undoList: [],
+  redoList: [],
+  // whether the reader has opened the intro and drop box back up after a
+  // file folded them away
+  headOpen: false,
 };
+
+/* how many versions undo keeps: an afternoon of clicking, and each one is a
+ * few kilobytes */
+const HIST_MAX = 200;
 
 const NEED_POLICY = 'This is one student\'s row, so it is being read as ' +
   'your own grade. It needs the policy.yaml your instructor gave you as ' +
@@ -137,7 +152,11 @@ await micropip.install(${JSON.stringify(wheelList)}, deps=False)
     state.seed = state.py.pyimport('finalgrade.seed');
 
     $('boot').hidden = true;
+    markReady();
   } catch (err) {
+    // a file waiting on python is not going to open after all, and the box
+    // below says why
+    $('pick-error').hidden = true;
     $('boot').innerHTML =
       '<p class="error"><strong>Could not start python.</strong> ' +
       escapeHtml(String(err && err.message ? err.message : err)) + '</p>' +
@@ -246,15 +265,50 @@ function isYamlName(name) {
   return /\.(ya?ml)$/i.test(name);
 }
 
+/* Resolved once python is up.  A file dropped before then waits for it
+ * rather than being turned away: the drop box is on screen from the start,
+ * and the download takes long enough that using it early is the norm. */
+let markReady;
+const ready = new Promise((resolve) => (markReady = resolve));
+
+/* Every file the page takes, in the order it was given.  Each gesture runs
+ * after the last has finished, so two drops made while python loads cannot
+ * interleave their files. */
+let fileChain = Promise.resolve();
+
+function afterReady(what, fn) {
+  // caught, so one file that throws cannot stop every file after it
+  fileChain = fileChain.then(async () => {
+    if (!state.api) {
+      showPickNote(`Python is still loading; ${what} will open as soon as ` +
+        'it is ready.');
+      await ready;
+      $('pick-error').hidden = true;
+    }
+    return fn();
+  }).catch((err) => showPickError(String(err && err.message || err)));
+  return fileChain;
+}
+
 /* Dropping both files in one gesture is the natural thing to do, and the
  * order they arrive in belongs to the operating system rather than to the
  * reader.  A policy read before its gradebook has nothing to grade, so the
  * gradebook is applied first -- and each file is finished before the next is
  * started, because a FileReader that has merely been kicked off is a
- * gradebook that is not there yet.  Sorting the calls alone would not do it. */
-async function takeFileList(fileList) {
+ * gradebook that is not there yet.  Sorting the calls alone would not do it.
+ *
+ * A file that is refused stops the rest: a policy whose gradebook was turned
+ * away would otherwise be read as a student's, with no gradebook beside it. */
+function takeFileList(fileList) {
   const list = [...fileList].sort(
     (a, b) => isYamlName(a.name) - isYamlName(b.name));
+  const what = list.map((f) => f.name).join(' and ');
+  return afterReady(what, () => takeNow(list));
+}
+
+async function takeNow(list) {
+  $('pick-error').hidden = true;
+  clearNotice();
 
   for (const file of list) {
     if (!okToRead(file)) return;
@@ -266,18 +320,30 @@ async function takeFileList(fileList) {
       return showPickError(err.message);
     }
 
-    if (isYamlName(file.name)) useYaml(file.name, text);
-    else useCsv(file.name, text);
+    const ok = isYamlName(file.name) ? useYaml(file.name, text)
+      : useCsv(file.name, text);
+    if (!ok) return;
   }
 }
 
-function okToRead(file) {
-  $('pick-error').hidden = true;
+/* The kept-policy note answers the file before this one.  Left up beside a
+ * refusal it reads as if the refused file had been kept. */
+function clearNotice() {
+  state.notice = null;
+  const el = $('notice');
+  if (el) el.remove();
+}
 
-  if (!state.api) {
-    showPickError('Python is still loading — try again in a moment.');
-    return false;
-  }
+/* A refused file, said with its own name, and that nothing was replaced --
+ * which is the question a reader with an afternoon's work on screen has. */
+function refuseFile(name, kind, error) {
+  const had = kind === 'policy' ? !!state.yaml : !!state.csv;
+  showPickError(`${name} was not loaded` +
+    (had ? `, so your ${kind} is unchanged` : '') + `.\n${error}`);
+  return false;
+}
+
+function okToRead(file) {
   if (file.size > 40e6) {
     showPickError('That file is over 40 MB, which is far larger than ' +
       'any gradebook — is it the right one?');
@@ -287,15 +353,24 @@ function okToRead(file) {
 }
 
 function showPickError(text) {
+  showPick(text, 'error');
+}
+
+function showPickNote(text) {
+  showPick(text, 'note');
+}
+
+function showPick(text, kind) {
   const el = $('pick-error');
   el.textContent = text;
+  el.className = `msg ${kind} pick-error`;
   el.hidden = false;
 }
 
 function useCsv(name, text, opt) {
   const sheet = !!(opt && opt.sheet);
   const info = toJs(state.api.load_csv(text, name));
-  if (!info.ok) return showPickError(info.error);
+  if (!info.ok) return refuseFile(name, 'gradebook', info.error);
 
   // a gradebook is the answer to every complaint the picker makes, and the
   // example links reach here without having gone past one
@@ -309,7 +384,7 @@ function useCsv(name, text, opt) {
     state.canvasName = name;
     drawFiles();
     drawExport();
-    return;
+    return true;
   }
 
   // re-exporting the gradebook is routine -- a regrade, a late submission,
@@ -320,6 +395,7 @@ function useCsv(name, text, opt) {
 
   state.csv = text;
   state.name = name;
+  state.savedCsv = text;
   state.sheet = sheet;
   state.sourceIsCanvas = !sheet && info.source === 'canvas';
   // which format it was read as is not cosmetic: it decides whether late
@@ -380,6 +456,7 @@ function useCsv(name, text, opt) {
     // happen to be, which is not the course's policy and would answer a
     // question nobody asked.  the file that says what counts has to arrive
     setYaml('');
+    clearHistory();
     state.seedYaml = null;
     state.savedYaml = null;
     state.notice = null;
@@ -389,6 +466,7 @@ function useCsv(name, text, opt) {
 
   $('work').hidden = false;
   refresh();
+  return true;
 }
 
 /* A policy that knows this course's assignments, and the one document the
@@ -402,38 +480,82 @@ function seedPolicy() {
 }
 
 function useYaml(name, text) {
+  // asked before anything is touched: a file that is not a policy must not
+  // take the place of one that is
+  const res = toJs(state.api.read_policy(text, name));
+  if (!res.ok) return refuseFile(name, 'policy', res.error);
+
   // a policy with no gradebook beside it is a student's.  the file their
   // instructor posted is the whole of what they were given -- neither
   // gradescope nor canvas hands them an export worth reading -- so the
   // sheet to fill in is made from the policy itself
   if (!state.csv) return useStudentYaml(name, text);
 
-  state.policyName = name;
+  // in this order, so undo puts back the name the old policy was saved as
   setYaml(text);
+  state.policyName = name;
   // it came from a file, so that file is what unsaved is measured against
   state.savedYaml = text;
   state.notice = null;
   refresh();
+  return true;
 }
 
 /* The student's way in: their policy, and a sheet of the term's work with
  * nothing entered against any of it. */
 function useStudentYaml(name, text) {
   const res = toJs(state.api.student_sheet(text));
-  if (!res.ok) return showPickError(res.error);
+  if (!res.ok) return refuseFile(name, 'policy', res.error);
 
   $('pick-error').hidden = true;
   state.policyName = name;
   // the policy is in place before the sheet, because useCsv reads the policy
-  // it finds to decide whether it is replacing one
+  // it finds to decide whether it is replacing one.  a new page for a new
+  // reader, so nothing before it is anything to undo back to
   setYaml(text);
+  clearHistory();
   state.savedYaml = text;
   state.seedYaml = null;
-  useCsv(SHEET_NAME, res.csv, { sheet: true, nAss: res.n_ass });
+  return useCsv(SHEET_NAME, res.csv, { sheet: true, nAss: res.n_ass });
 }
 
+/* Every new policy document goes through here, so every one of them is a
+ * step undo can take back.  An empty document is not a version anybody
+ * would want to return to. */
 function setYaml(text) {
+  if (text === state.yaml) return;
+  if (state.yaml) {
+    state.undoList.push({ yaml: state.yaml, name: state.policyName });
+    if (state.undoList.length > HIST_MAX) state.undoList.shift();
+  }
+  state.redoList = [];
   state.yaml = text;
+}
+
+function clearHistory() {
+  state.undoList = [];
+  state.redoList = [];
+}
+
+/* One step back or forward.  The current version goes onto the other list,
+ * so undo and redo are each other's inverse however far either goes. */
+function stepHistory(fromList, toList) {
+  if (!state.csv || !fromList.length) return;
+  toList.push({ yaml: state.yaml, name: state.policyName });
+  const ver = fromList.pop();
+  state.yaml = ver.yaml;
+  state.policyName = ver.name;
+  clearNotice();
+  $('pick-error').hidden = true;
+  refresh();
+}
+
+function undo() {
+  stepHistory(state.undoList, state.redoList);
+}
+
+function redo() {
+  stepHistory(state.redoList, state.undoList);
 }
 
 /* One place where a change becomes everything the page shows.  Widgets are
@@ -530,8 +652,10 @@ function applyEdit(action, args) {
   if (res.ok) {
     setYaml(res.yaml);
     // editing the kept policy is deciding to keep it, so the offer to
-    // replace it has been answered and should stop taking up room
+    // replace it has been answered and should stop taking up room -- as has
+    // any file refused before the edit
     state.notice = null;
+    $('pick-error').hidden = true;
   }
   refresh();
 }
@@ -559,7 +683,7 @@ function check() {
  * carries the only way back from it, so it outlives the redraw. */
 function noticeHtml() {
   if (!state.notice) return '';
-  return '<div class="msg note"><span class="what">note</span>' +
+  return '<div class="msg note" id="notice"><span class="what">note</span>' +
     escapeHtml(state.notice) +
     '<button type="button" id="reseed" class="link">start a fresh policy' +
     '</button></div>';
@@ -1938,24 +2062,11 @@ function trace(hist, name, color) {
 
 /* --------------------------------------------------------- files & export */
 
-/* These are links, but the file behind one is made when it is clicked rather
- * than held on the element.  A long-lived blob url has to be revoked when the
- * page redraws -- which happens on every edit -- and a link clicked against a
- * revoked url downloads as a uuid with no extension, which is worse than not
- * offering it.  The content is always current for the same reason. */
-function fileLink(key, name, note) {
-  return `<a href="#" data-file="${key}" download="${escapeHtml(name)}">` +
-    `${escapeHtml(name)}</a>` +
-    (note ? `<span class="file-note">${escapeHtml(note)}</span>` : '');
-}
-
 /* Whether there is work in the page that exists nowhere else.
  *
- * The files line says nothing about this any more -- whether a reader has put
- * a copy somewhere is between them and their filesystem, and a page keeping
- * score of it was answering a question nobody asked.  Two things still want
- * the answer: the exit guard, and the student example, which is the one
- * button that replaces the file being edited.
+ * Three things want the answer: the save button's "unsaved changes", the
+ * exit guard, and the student example, which is the one button that
+ * replaces the file being edited.
  *
  * A saved document is not at risk, and a seed the page wrote by itself and
  * nobody has touched is not work -- warning about either is how a guard
@@ -2009,51 +2120,108 @@ function fileOf(key) {
   return null;
 }
 
-/* Every file the page is holding, one per line, each saying what saving it
- * would be for.  On one line they read as a breadcrumb trail; the point of
- * them is that they are the save buttons, and nothing is kept between
- * visits. */
+/* The bar: what is loaded, and a save button for each file worth keeping,
+ * each saying what it is for.  Nothing is kept between visits, so these are
+ * the only way any of it outlives the tab.
+ *
+ * The file behind a button is made when it is clicked rather than held on
+ * the element: a long-lived blob url has to be revoked when the page
+ * redraws, which happens on every edit, and the content is always current
+ * for the same reason. */
 function drawFiles() {
-  if (!state.csv) return ($('files').innerHTML = '');
+  const loaded = !!state.csv;
+  $('savebar').hidden = !loaded;
+  $('head-toggle').hidden = !loaded;
+  drawHead();
+  if (!loaded) return ($('files').innerHTML = '');
 
-  const part = [
-    '<span class="file-k">your files</span>',
-    // a student's scores live in this csv and nowhere else, so what it is
-    // good for is worth saying rather than left to be inferred from a name
-    fileRow('csv', state.name, state.solo
-      ? 'your scores — save this to pick up where you left off'
-      : state.facts),
-  ];
+  $('savebar-src').innerHTML = '<span class="savebar-name">'
+    + `${escapeHtml(state.name)}</span><span class="savebar-facts">`
+    + `${escapeHtml(state.facts || '')}</span>`;
+  $('undo').disabled = !state.undoList.length;
+  $('redo').disabled = !state.redoList.length;
+
+  const part = [];
+
+  // a student's scores live in this csv and nowhere else, so it is the
+  // first thing they have to save.  an instructor already has their export
+  if (state.solo) {
+    part.push(fileRow({
+      key: 'csv', label: 'Save your scores', name: state.name, primary: true,
+      dirty: gradedCsv() !== state.savedCsv ? 'unsaved scores' : '',
+      note: 'save this to pick up where you left off',
+    }));
+  }
 
   // no row for a file that does not exist yet: a student who has dropped
   // their scores in and is waiting on the policy has nothing here to link
   if (state.yaml) {
-    part.push(fileRow('yaml', state.policyName, state.solo
-      ? 'the policy you were given, and any adjustments you added'
-      : 'Contains the whole grading policy'));
+    part.push(fileRow({
+      key: 'yaml', label: 'Save policy', name: state.policyName,
+      primary: !state.solo,
+      dirty: isDirty() ? 'unsaved changes'
+        : state.yaml === state.savedYaml ? 'saved' : '',
+      tag: state.solo ? '' : 'private',
+      note: state.solo
+        ? 'the policy you were given, and any adjustments you added'
+        : 'the whole policy; names students, so keep it',
+    }));
   }
 
   // the same policy with every student taken out of it.  offered beside the
   // file it is made from rather than among the exports, because the choice a
   // reader makes here is which of the two to hand out -- and built when asked
-  // for, since a copy kept around would go stale against the one above it
+  // for, since a copy kept around would go stale against the one above it.
+  // anything else for handing to the class belongs in this same group
   if (state.grades && !state.solo) {
-    part.push(fileRow('public', NAME_PUBLIC,
-                      'Excludes all student-specific adjustments, share '
-                      + 'with students so they can estimate their own '
-                      + 'grades'));
+    part.push(fileRow({
+      key: 'public', label: 'Save for the class', name: NAME_PUBLIC,
+      tag: 'public',
+      note: 'no student names or adjustments; post it so students can '
+        + 'estimate their own grades',
+    }));
   }
 
   if (state.canvasText && !state.sourceIsCanvas) {
-    part.push(fileRow('canvas', state.canvasName,
-                      'your canvas gradebook, to merge grades back into'));
+    part.push(fileRow({
+      key: 'canvas', label: 'Save', name: state.canvasName,
+      note: 'your canvas gradebook, to merge grades back into',
+    }));
   }
 
   $('files').innerHTML = part.join('');
 }
 
-function fileRow(key, name, note) {
-  return `<span class="file-row">${fileLink(key, name, note)}</span>`;
+/* One file in the bar.
+ *
+ * Args:
+ *   row (object): {key, label, name, primary?, dirty?, tag?, note?} -- key
+ *     is what fileOf builds; dirty is the unsaved / saved word; tag is
+ *     'private' or 'public', which file to keep and which to hand out
+ */
+function fileRow(row) {
+  const dirty = row.dirty
+    ? `<span class="save-state${row.dirty === 'saved' ? '' : ' is-dirty'}">`
+      + `${escapeHtml(row.dirty)}</span>` : '';
+  const tag = row.tag
+    ? `<span class="file-tag is-${row.tag}">${row.tag}</span>` : '';
+  return `<div class="file-row is-${row.key}">`
+    + `<button type="button" data-file="${row.key}" class="small`
+    + `${row.primary ? '' : ' secondary'}">${escapeHtml(row.label)}</button>`
+    + `<span class="file-name">${escapeHtml(row.name)}</span>${dirty}${tag}`
+    + (row.note ? `<span class="file-note">${escapeHtml(row.note)}</span>`
+      : '')
+    + '</div>';
+}
+
+/* The intro and drop box are for arriving.  Once a file is in, they fold
+ * away so the controls start at the top, and the toggle brings them back. */
+function drawHead() {
+  const shut = !!state.csv && !state.headOpen;
+  document.body.classList.toggle('head-shut', shut);
+  const btn = $('head-toggle');
+  btn.textContent = shut ? 'show the intro and examples' : 'hide the intro';
+  btn.setAttribute('aria-expanded', String(!shut));
 }
 
 /* The canvas template is the gradebook canvas exported: grades are merged
@@ -2312,12 +2480,38 @@ drop.addEventListener('drop', (e) => {
   takeFileList(e.dataTransfer.files);
 });
 
+/* With the drop box folded away, the whole page is the target -- and a file
+ * let go of anywhere else would have the browser navigate off to show it.
+ * The two boxes handle their own. */
+let dragTimer = null;
+document.addEventListener('dragover', (e) => {
+  if (!isFileDrag(e) || e.target.closest('#drop, #canvas-drop')) return;
+  e.preventDefault();
+  document.body.classList.add('drag-page');
+  // dragleave fires on every child crossed, so the mark lapses instead
+  clearTimeout(dragTimer);
+  dragTimer = setTimeout(
+    () => document.body.classList.remove('drag-page'), 200);
+});
+document.addEventListener('drop', (e) => {
+  document.body.classList.remove('drag-page');
+  if (!isFileDrag(e) || e.target.closest('#drop, #canvas-drop')) return;
+  e.preventDefault();
+  takeFileList(e.dataTransfer.files);
+});
+
+function isFileDrag(e) {
+  return !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+}
+
 /* the same hundred students, exported by each platform.  the pair is worth
  * having on the page: what canvas leaves out (submission times, and so every
  * late penalty) is easier to see than to explain */
-async function useExample(name) {
-  const res = await fetch(name);
-  useCsv(name, await res.text());
+function useExample(name) {
+  return afterReady('the example', async () => {
+    const res = await fetch(name);
+    useCsv(name, await res.text());
+  });
 }
 
 /* The other half of the same course: what its instructor would post for it,
@@ -2328,16 +2522,18 @@ async function useExample(name) {
  * page and a policy dropped onto a class is a different act entirely.  That
  * makes this the one example that replaces the file being edited, so unsaved
  * work is refused rather than carried off. */
-async function useExamplePolicy(name) {
+function useExamplePolicy(name) {
   if (isDirty()) {
     return showPickError('Your policy has unsaved changes, and the student '
-      + 'example would replace it — save it from the files line first.');
+      + 'example would replace it. Save it first (Save policy, at the top).');
   }
 
-  const res = await fetch(name);
-  state.csv = null;
-  state.canvasText = null;
-  useYaml(name, await res.text());
+  return afterReady('the example', async () => {
+    const res = await fetch(name);
+    state.csv = null;
+    state.canvasText = null;
+    useYaml(name, await res.text());
+  });
 }
 
 $('demo').addEventListener('click', () => useExample('ex_gradescope.csv'));
@@ -2901,8 +3097,9 @@ $('stud-card').addEventListener('click', (e) => {
 });
 
 $('files').addEventListener('click', (e) => {
-  const key = e.target.getAttribute('data-file');
-  if (key === null) return;
+  const el = e.target.closest('[data-file]');
+  if (!el) return;
+  const key = el.getAttribute('data-file');
   e.preventDefault();
 
   const part = fileOf(key);
@@ -2913,7 +3110,38 @@ $('files').addEventListener('click', (e) => {
   // is read: those are the same right now, and an edit mid-download would
   // make marking the live document a lie
   if (key === 'yaml') markSaved(part[0]);
+  if (key === 'csv') state.savedCsv = part[0];
+  drawFiles();
 });
+
+$('undo').addEventListener('click', undo);
+$('redo').addEventListener('click', redo);
+$('savebar-load').addEventListener('click', () => $('file').click());
+$('head-toggle').addEventListener('click', () => {
+  state.headOpen = !state.headOpen;
+  drawHead();
+});
+
+/* Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) step through policy versions --
+ * except in a box being typed in, where they belong to the text. */
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (key !== 'z' && key !== 'y') return;
+  if (isTyping(document.activeElement) || !state.csv) return;
+
+  e.preventDefault();
+  if (key === 'y' || e.shiftKey) redo();
+  else undo();
+});
+
+function isTyping(el) {
+  if (!el) return false;
+  if (el.isContentEditable || el.tagName === 'TEXTAREA') return true;
+  if (el.tagName === 'SELECT') return true;
+  return el.tagName === 'INPUT'
+    && !['checkbox', 'radio', 'button', 'submit'].includes(el.type);
+}
 
 $('messages').addEventListener('click', (e) => {
   if (e.target.id !== 'reseed') return;

@@ -52,6 +52,20 @@ header, main, footer { max-width: 1180px; margin: 0 auto; }
 
 header { padding: 2.2rem 0 1.4rem; }
 
+.head-top {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+#head-toggle { font-size: .85rem; color: var(--ink-soft); }
+
+/* a file is in: the title and the toggle back are all that is left */
+body.head-shut header { padding: .9rem 0 .7rem; }
+body.head-shut h1 { font-size: 1.2rem; }
+body.head-shut #head-body { display: none; }
+
 h1 {
   margin: 0;
   font-size: 1.7rem;
@@ -147,39 +161,122 @@ h2 .sub {
   .head-grid { grid-template-columns: 1fr; }
 }
 
-/* One file per line.  Side by side they read as a trail of what was loaded;
-   stacked, each one is a save button with a reason next to it, which is what
-   they are for on a page that keeps nothing between visits. */
-.files {
-  margin: .9rem 0 0;
-  font-size: .85rem;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: .2rem;
+/* ---- the bar: what is loaded, and the saves ----
+
+   full width under the header and stuck to the top once scrolled past, so
+   the save is in reach from every control on the page.  body's side padding
+   is undone so its rule runs edge to edge */
+.savebar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  margin: 0 -1rem 1rem;
+  padding: .5rem 1rem .55rem;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .05);
 }
 
+.savebar-in { max-width: 1180px; margin: 0 auto; }
+
+.savebar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem 1rem;
+  flex-wrap: wrap;
+}
+
+.savebar-src {
+  margin: 0;
+  font-size: .85rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.savebar-name { font-family: var(--mono); font-weight: 600; }
+
+.savebar-facts { color: var(--ink-faint); margin-left: .5rem; }
+
+.savebar-act { display: flex; gap: .35rem; flex-wrap: wrap; }
+
+/* One file per line, each a save button with what the file is for next to
+   it: on a page that keeps nothing between visits, that is what they are */
+.files {
+  margin: .35rem 0 0;
+  font-size: .85rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem 1.6rem;
+}
+
+.files:empty { display: none; }
+
 .file-row {
-  display: block;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .1rem .45rem;
   line-height: 1.5;
 }
 
-.file-k {
-  font-size: .72rem;
+.file-name { font-family: var(--mono); font-size: .8rem; }
+
+.save-state { font-size: .76rem; color: var(--ink-faint); }
+
+/* amber: not wrong, but the one thing on the page that a closed tab loses */
+.save-state.is-dirty { color: var(--warn); font-weight: 600; }
+.save-state.is-dirty::before { content: "\25CF\00A0"; }
+
+/* which file to keep and which to hand out.  the same two words the
+   filenames carry, so the label and the file it lands as agree */
+.file-tag {
+  font-size: .66rem;
+  font-weight: 700;
+  letter-spacing: .06em;
   text-transform: uppercase;
-  letter-spacing: .05em;
-  color: var(--ink-faint);
+  padding: .02rem .4rem;
+  border-radius: 3px;
+  border: 1px solid currentColor;
 }
 
-.files a {
-  font-family: var(--mono);
+.file-tag.is-private { color: var(--bad); }
+.file-tag.is-public { color: var(--accent); }
+
+.file-note { font-size: .74rem; color: var(--ink-faint); }
+
+/* a refused file or one waiting on python.  first in main, so it shows under
+   the bar wherever the header is */
+.pick-error { white-space: pre-line; margin: 0 0 1rem; }
+
+/* a file dragged over the page, anywhere: the whole of it takes the drop */
+body.drag-page::after {
+  content: "drop to load";
+  position: fixed;
+  inset: .5rem;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.4rem;
+  font-weight: 600;
   color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 85%, transparent);
+  border: 2px dashed var(--accent);
+  border-radius: 10px;
+  pointer-events: none;
 }
 
-.file-note {
-  font-size: .74rem;
-  color: var(--ink-faint);
-  margin-left: .3rem;
+/* a phone: the bar stays, its explanations go -- the tags still say which
+   file is which, and a sticky bar that fills a third of the screen is in the
+   way of the page it is there to serve */
+@media (max-width: 600px) {
+  .savebar-src, .file-note { display: none; }
+  .savebar { padding-top: .4rem; }
+  .files { gap: .3rem 1rem; }
 }
 
 /* the first thing to do on the page, and it is a target: bigger is easier

@@ -18,9 +18,15 @@
 <body>
 
 <header>
-  <div class="head-grid">
+  <!-- once a file is in, the intro and the drop box fold away behind the
+       toggle: they are for arriving, and the controls are what follow -->
+  <div class="head-top">
+    <h1>finalgrade</h1>
+    <button type="button" id="head-toggle" class="link" hidden
+      aria-controls="head-body" aria-expanded="true">hide the intro</button>
+  </div>
+  <div class="head-grid" id="head-body">
     <div>
-      <h1>finalgrade</h1>
       <p class="tagline">Final grades from a Gradescope or Canvas export —
         category weights, dropped lowests, best&#8209;n&#8209;of&#8209;m,
         late penalties, per&#8209;student waivers.</p>
@@ -71,12 +77,32 @@
       <input type="file" id="file" accept=".csv,.yaml,.yml" multiple hidden>
     </div>
   </div>
-
-  <p id="files" class="files"></p>
-  <p id="pick-error" class="error" hidden></p>
 </header>
 
+<!-- what is loaded, and the only copies of it that outlive the tab.  sticky,
+     because nothing is kept between visits and the save is the one control
+     that is never the wrong one to reach for -->
+<div id="savebar" class="savebar" hidden>
+  <div class="savebar-in">
+    <div class="savebar-top">
+      <p id="savebar-src" class="savebar-src"></p>
+      <div class="savebar-act">
+        <button type="button" id="undo" class="small secondary"
+          title="undo the last policy change (Ctrl+Z)" disabled>undo</button>
+        <button type="button" id="redo" class="small secondary"
+          title="redo (Ctrl+Shift+Z)" disabled>redo</button>
+        <button type="button" id="savebar-load" class="small secondary"
+          title="or drop a file anywhere on the page">load another
+          file</button>
+      </div>
+    </div>
+    <div id="files" class="files"></div>
+  </div>
+</div>
+
 <main>
+
+<p id="pick-error" class="msg error pick-error" role="alert" hidden></p>
 
 <section id="boot" class="panel">
   <p class="boot-line"><span class="spinner" aria-hidden="true"></span>
