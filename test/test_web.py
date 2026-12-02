@@ -824,6 +824,77 @@ class TestWhatIf:
         assert is_plain(web.what_if(csv_text, YAML_STD, '{}'))
 
 
+
+class TestNoTempPath:
+    """ the page shows these messages as they come, so none may name the
+    temp directory a reader wrote the user's text into """
+
+    def test_bad_csv_names_the_users_file(self):
+        info = web.load_csv('not,a,gradebook\n1,2,3\n', 'bad.csv')
+
+        assert not info['ok']
+        assert info['error'].startswith('bad.csv is not a gradescope export')
+        assert '/tmp' not in info['error']
+
+    def test_unparseable_policy_has_no_temp_path(self, csv_text):
+        rep = web.check_policy(csv_text, 'category:\n\tweight: 1\n')
+
+        assert not rep['ok']
+        assert 'policy.yaml' in rep['error_list'][0]
+        assert '/tmp' not in rep['error_list'][0]
+
+    def test_strip_keeps_everything_but_the_folder(self):
+        import tempfile
+
+        folder = tempfile.TemporaryDirectory()
+        path = pathlib.Path(folder.name) / 'my policy.yaml'
+        folder.cleanup()
+
+        assert web._strip_temp(f'failed: {path}: line 3') == \
+            'failed: my policy.yaml: line 3'
+        assert web._strip_temp([f'in "{path}"', None]) == \
+            ['in "my policy.yaml"', None]
+
+    def test_payloads_are_left_alone(self, csv_text):
+        """ only messages are rewritten: the yaml is the user's own text """
+        import tempfile
+
+        yaml_text = (YAML_STD + f'# notes in {tempfile.gettempdir()}'
+                     '/tmpabc/x\n')
+        res = web.edit_policy(yaml_text, 'set_weight',
+                              json.dumps(dict(cat='hw', weight=40)))
+
+        assert '/tmpabc/x' in res['yaml']
+
+
+class TestReadPolicy:
+    def test_good_policy(self):
+        assert web.read_policy(YAML_STD, 'p.yaml') == dict(ok=True,
+                                                           error=None)
+
+    def test_malformed_yaml_names_the_file(self):
+        res = web.read_policy('category:\n  weight: [1\n', 'bad.yaml')
+
+        assert not res['ok']
+        assert 'bad.yaml' in res['error']
+        assert '/tmp' not in res['error']
+
+    def test_not_a_mapping(self):
+        res = web.read_policy('- a\n- b\n', 'list.yaml')
+
+        assert not res['ok']
+        assert 'list.yaml' in res['error']
+
+    def test_a_path_in_the_name_is_cut_to_its_basename(self):
+        res = web.read_policy('- a\n', '../../elsewhere/x.yaml')
+
+        assert 'x.yaml' in res['error']
+        assert 'elsewhere' not in res['error']
+
+    def test_is_plain_data(self):
+        assert is_plain(web.read_policy('foo: 1\n'))
+
+
 class TestNoStrayFiles:
     def test_nothing_is_left_behind(self, csv_text, tmp_path, monkeypatch):
         """ a browser has no filesystem to litter, but a temp dir still does

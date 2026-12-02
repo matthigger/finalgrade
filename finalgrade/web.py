@@ -10,9 +10,11 @@ string the browser offers as a download.  No grade is ever sent anywhere,
 which is the entire reason this runs in the page instead of on a server.
 """
 import dataclasses
+import functools
 import io
 import json
 import pathlib
+import re
 import tempfile
 import warnings
 
@@ -33,7 +35,53 @@ from . import student as student_mod
 __all__ = ['load_csv', 'check_policy', 'grade', 'seed_policy', 'default_yaml',
            'form_state', 'edit_policy', 'bin_values', 'canvas_export',
            'banner_export', 'student_csv', 'student_policy',
-           'student_sheet', 'what_if']
+           'student_sheet', 'what_if', 'read_policy']
+
+# a TemporaryDirectory's path, up to and including the separator after it:
+# what is left is the basename, which _Csv makes the user's own filename
+_TEMP_RE = re.compile(re.escape(tempfile.gettempdir().rstrip('/\\'))
+                      + r'[/\\]+tmp[^/\\\s"\']*[/\\]+')
+
+# the fields of a result that carry messages for the reader, as opposed to
+# the csv / yaml payloads, which are the user's own text and left alone
+_MESSAGE_KEY_SET = {'error', 'error_list', 'warn_list', 'text',
+                    'ass_problem_dict'}
+
+
+def _strip_temp(obj):
+    """Remove temp-directory prefixes from every string in obj.
+
+    Args:
+        obj (str | list | dict | None): a message, or a container of them
+
+    Returns:
+        obj (str | list | dict | None): same shape, paths cut to basenames
+    """
+    if isinstance(obj, str):
+        return _TEMP_RE.sub('', obj)
+    if isinstance(obj, list):
+        return [_strip_temp(v) for v in obj]
+    if isinstance(obj, dict):
+        return {k: _strip_temp(v) for k, v in obj.items()}
+    return obj
+
+
+def _no_temp_path(fn):
+    """Wrap an api call so no message it returns names a temp directory.
+
+    Every reader in this module wants a path, so each one writes the page's
+    text to a temp file first; their errors then name that path. The page
+    shows those errors as they come, so they are cleaned here, once, rather
+    than at each raise.
+    """
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        out = fn(*args, **kwargs)
+        if not isinstance(out, dict):
+            return out
+        return {k: _strip_temp(v) if k in _MESSAGE_KEY_SET else v
+                for k, v in out.items()}
+    return wrapper
 
 
 class _Csv:
@@ -90,6 +138,7 @@ def _is_breakdown(csv_text):
     return {'mean', 'letter'} <= field_set
 
 
+@_no_temp_path
 def load_csv(csv_text, name='scope.csv'):
     """ what this csv is, before any policy is applied
 
@@ -154,6 +203,7 @@ def _student_list(gradebook):
             for email in gradebook.df_perc.index]
 
 
+@_no_temp_path
 def check_policy(csv_text, yaml_text, name='scope.csv'):
     """ what this policy would do to this csv, as plain data
 
@@ -181,6 +231,7 @@ def check_policy(csv_text, yaml_text, name='scope.csv'):
     return out
 
 
+@_no_temp_path
 def grade(csv_text, yaml_text, name='scope.csv'):
     """ final grades: the csv to download, and the numbers behind it
 
@@ -235,6 +286,7 @@ def grade(csv_text, yaml_text, name='scope.csv'):
     return out
 
 
+@_no_temp_path
 def canvas_export(csv_text, yaml_text, canvas_text, name='scope.csv',
                   scale100=True):
     """ the grades, merged into a canvas gradebook ready to re-import
@@ -277,6 +329,7 @@ def canvas_export(csv_text, yaml_text, canvas_text, name='scope.csv',
                 csv=df_out.to_csv(index=False), n_row=len(df_out))
 
 
+@_no_temp_path
 def student_csv(csv_text, yaml_text, email, name='scope.csv'):
     """ one student's whole row, the way --per_student writes it
 
@@ -319,6 +372,7 @@ def student_csv(csv_text, yaml_text, email, name='scope.csv'):
                 filename=_student_stem(row, email) + '.csv')
 
 
+@_no_temp_path
 def student_policy(csv_text, yaml_text, name='scope.csv'):
     """ the policy to post for the class, with every student taken out
 
@@ -359,6 +413,7 @@ def _student_policy(policy, f_csv):
     return student_mod.policy_text(policy, f_csv)
 
 
+@_no_temp_path
 def student_sheet(yaml_text):
     """ the blank sheet a posted policy is enough to fill in
 
@@ -393,6 +448,7 @@ def student_sheet(yaml_text):
                 email=student_mod.EMAIL_YOU, n_ass=len(policy.plan_dict))
 
 
+@_no_temp_path
 def what_if(csv_text, yaml_text, score_json='{}', day_json='{}',
             name='scope.csv'):
     """ the same export with a student's own scores typed into it
@@ -453,6 +509,7 @@ def _student_stem(row, email):
     return f'{last}_{first}'
 
 
+@_no_temp_path
 def banner_export(csv_text, yaml_text, term_code, crn_json='[]',
                   name='scope.csv', letter_only=True):
     """ the grades as a banner-ready xlsx, base64 encoded
@@ -651,6 +708,7 @@ def seed_policy(csv_text, name='scope.csv'):
             return default_yaml()
 
 
+@_no_temp_path
 def form_state(yaml_text):
     """ the policy as the widgets need it: sections, in file order
 
@@ -756,6 +814,7 @@ def _thresh_list(section):
             for perc, letter in sorted(pair_list, reverse=True)]
 
 
+@_no_temp_path
 def edit_policy(yaml_text, action, args_json='{}'):
     """ applies one widget edit, keeping the rest of the file as written
 
@@ -839,11 +898,33 @@ def _letter_order(policy, letter_count):
     return ordered_list + sorted(seen_set - set(ordered_list))
 
 
-def _read_policy(yaml_text):
-    """ a Policy from yaml text, or (None, why not) """
+@_no_temp_path
+def read_policy(yaml_text, name='policy.yaml'):
+    """Check that a file is a policy this package can read.
+
+    The page asks before swapping a dropped file in, so a file that is not a
+    policy is refused by its own name instead of replacing the one being
+    edited. Whether it suits the gradebook is check_policy's question.
+
+    Args:
+        yaml_text (str): contents of the file
+        name (str): its filename, used only in messages
+
+    Returns:
+        result (dict): {ok, error}
+    """
+    policy, error = _read_policy(yaml_text, name)
+    return dict(ok=policy is not None, error=error)
+
+
+def _read_policy(yaml_text, name='policy.yaml'):
+    """Read a Policy from yaml text, or return (None, why not)."""
     folder = tempfile.TemporaryDirectory()
     try:
-        f_yaml = pathlib.Path(folder.name) / 'policy.yaml'
+        # the basename only: the reader's own filename, never a path out of
+        # the temp directory
+        f_yaml = pathlib.Path(folder.name) / (pathlib.Path(name).name
+                                              or 'policy.yaml')
         f_yaml.write_text(yaml_text)
         return Policy.from_file(f_yaml), None
     except FinalgradeError as e:
