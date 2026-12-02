@@ -158,7 +158,7 @@ def load_csv(csv_text, name='scope.csv'):
             f'{name} is a breakdown of a grade, not the scores it was worked '
             'out from, so there is nothing in it to grade.  to pick up where '
             'you left off, use the csv of your own scores instead -- the one '
-            'the files line offers you to save'))
+            'the page offers as save your scores'))
 
     with _Csv(csv_text, name) as f_csv:
         from .canvas.read import is_canvas_export
@@ -168,6 +168,11 @@ def load_csv(csv_text, name='scope.csv'):
                 lambda: Gradebook.from_file(f_csv))
         except FinalgradeError as e:
             return dict(ok=False, error=str(e), warn_list=[])
+        except Exception as e:
+            # an empty file, or an unclosed quote: pandas gives up before
+            # there is anything for the readers to have an opinion about
+            return dict(ok=False, warn_list=[],
+                        error=f'{name} could not be read as a csv: {e}')
 
         complete = (gradebook.df_perc.fillna(0) != 0).sum()
 

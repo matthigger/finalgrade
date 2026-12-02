@@ -836,6 +836,14 @@ class TestNoTempPath:
         assert info['error'].startswith('bad.csv is not a gradescope export')
         assert '/tmp' not in info['error']
 
+    @pytest.mark.parametrize('text', ['', 'a,b\n"1,2\n'])
+    def test_unreadable_csv_is_a_message(self, text):
+        """ pandas refusing the file is the page's error, not a crash """
+        info = web.load_csv(text, 'broken.csv')
+
+        assert not info['ok']
+        assert info['error'].startswith('broken.csv could not be read')
+
     def test_unparseable_policy_has_no_temp_path(self, csv_text):
         rep = web.check_policy(csv_text, 'category:\n\tweight: 1\n')
 
