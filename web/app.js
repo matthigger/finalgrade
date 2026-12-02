@@ -2746,9 +2746,10 @@ function studentLinkRow() {
   return '<div class="file-row is-public"><button type="button" '
     + 'class="small" id="student-link">Copy student link</button>'
     + '<span class="file-tag is-public">public</span>'
-    + '<span class="file-note">post it for the class: each student sees '
-    + 'their own grade. Student names and student-specific adjustments '
-    + '(waivers, extra late days, notes) are left out.</span></div>';
+    + '<span class="file-note">post it for the class. It holds your policy '
+    + 'only, never scores or names: each student enters their own scores. '
+    + 'Student-specific adjustments (waivers, extra late days, notes) are '
+    + 'left out too.</span></div>';
 }
 
 /* The link is shown as well as copied: a clipboard the browser refuses is
