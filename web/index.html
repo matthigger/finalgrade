@@ -114,6 +114,37 @@
       everyone or take the better of it and another; drag one onto
       another to do the second</span></h2>
     <div id="weight-table"></div>
+    <div class="group-box">
+      <button type="button" id="group-open" class="small secondary"
+        aria-expanded="false" aria-controls="group-form">group versions
+        into one question…</button>
+      <form id="group-form" class="group-form" hidden
+        aria-label="group versions into one question">
+        <div class="group-fields">
+          <label class="f">label <input type="text" id="group-label"
+            placeholder="quiz1_q1" spellcheck="false" autocomplete="off"
+            size="14"></label>
+          <label class="f">pattern <input type="text" id="group-pattern"
+            placeholder="quiz1?_q1_*" spellcheck="false" autocomplete="off"
+            size="22" aria-describedby="group-cheat"></label>
+        </div>
+        <p class="hint group-cheat" id="group-cheat"><code>*</code> any run
+          of characters, <code>?</code> exactly one character,
+          <code>[abc]</code> one of a, b, c; the whole name must match;
+          <code>quiz1?_q1_*</code> = every version of quiz 1's first
+          question. Commas separate several patterns. These are shell-style
+          wildcards, not regex:
+          <a href="https://docs.python.org/3/library/fnmatch.html"
+            target="_blank" rel="noopener">fnmatch</a>.</p>
+        <div id="group-preview" class="group-preview" aria-live="polite"></div>
+        <div class="row">
+          <button type="submit" id="group-apply" class="small">group
+            them</button>
+          <button type="button" id="group-cancel"
+            class="small secondary">cancel</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <div class="panel">

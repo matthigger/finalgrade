@@ -611,6 +611,8 @@ function refresh() {
   drawFiles();
   drawExport();
   storeStudentWork();
+  // the policy the preview was measured against has just changed
+  if (!$('group-form').hidden) previewGroup();
 }
 
 /* A category nothing has been entered into weighs on nothing, so a grade that
@@ -784,7 +786,20 @@ function drawForm() {
 
 function catches(cat) {
   // exactly the substring rule python matches with
-  return state.assList.map((a) => a.name).filter((n) => n.includes(cat));
+  return gradedNames().filter((n) => n.includes(cat));
+}
+
+/* The assignments as grading names them: a version group is one assignment,
+ * its label, in place of its versions.  Which names a group combined is
+ * python's answer (fnmatch, with its digit guard), so it is read off the last
+ * grading rather than matched again here. */
+function gradedNames() {
+  const rowList = (state.grades || {}).row_list || [];
+  const member = new Set(rowList.flatMap((r) => r.versions || []));
+  const label = rowList.filter((r) => (r.versions || []).length)
+    .map((r) => r.assignment);
+  return [...state.assList.map((a) => a.name).filter((n) => !member.has(n)),
+          ...label];
 }
 
 function drawCategories(form) {
@@ -804,6 +819,7 @@ function drawCategories(form) {
       'Set the weights you mean and remove any category that is wrong.</p>'
     : '';
 
+  state.catKey = gradedNames().join('\n');
   $('cats').innerHTML = guessNote + form.cat_list.map((c) => {
     const late = c.late || {};
     const on = !!c.late;
@@ -990,11 +1006,25 @@ function sortValue(row, key) {
     return row.n_student ? row.n_complete / row.n_student : null;
   }
   if (key === 'max') {
+    const ver = row.versions || [];
+    if (ver.length) return `best of ${ver.join(', ')}`;
     return (maxOf(row.assignment) || []).join(', ') || null;
   }
   if (key === 'extra') return isExtra(row.assignment) ? 1 : 0;
   const v = row[key];
   return v === undefined ? null : v;
+}
+
+/* The policy's version group whose label is ass, as the file writes it:
+ * {label, pattern_list}, or null. */
+function groupOf(ass) {
+  return ((state.form || {}).version_list || [])
+    .find((g) => normName(g.label) === ass) || null;
+}
+
+/* a name the way python's assign_list.normalize writes it */
+function normName(s) {
+  return String(s).replace(/\s+/g, '').toLowerCase();
 }
 
 function maxOf(ass) {
@@ -1107,15 +1137,19 @@ function headCell(col) {
 }
 
 function assChip(r, off) {
-  const why = off ? 'left out for everyone — click for options'
-    : 'click for options, or drag onto another assignment to take the '
-      + 'better of both';
+  const ver = r.versions || [];
+  const why = (ver.length ? `the best of ${ver.join(', ')}. ` : '')
+    + (off ? 'left out for everyone — click for options'
+      : 'click for options, or drag onto another assignment to take the '
+        + 'better of both');
 
   return `<span class="chip ass ${off ? 'is-off' : ''}" data-ass="${
     escapeHtml(r.assignment)}" role="button" tabindex="0"
     aria-haspopup="menu" aria-expanded="false"
     title="${escapeHtml(why)}"><span class="chip-k">${
-    escapeHtml(r.assignment)}</span>${r.planned
+    escapeHtml(r.assignment)}</span>${ver.length
+      ? `<span class="chip-v chip-ver">${ver.length} ${
+        plural(ver.length, 'version')}</span>` : ''}${r.planned
       ? '<span class="chip-v">(planned)</span>' : ''}<span class="caret"
     aria-hidden="true">▾</span></span>`
     + (r.planned ? `<button type="button" class="x" data-unplan="${
@@ -1145,6 +1179,30 @@ function whyNote(r) {
 }
 
 function maxCell(r) {
+  return versionCell(r) + subCell(r);
+}
+
+/* A version group takes each student's best version, which is a substitute
+ * the policy writes as a pattern: said in the same column, undone the same
+ * way.  A planned label none of whose versions are uploaded says what it is
+ * waiting for. */
+function versionCell(r) {
+  const group = groupOf(r.assignment);
+  const ver = r.versions || [];
+  if (!group && !ver.length) return '';
+  const what = ver.length ? ver.join(', ')
+    : `${(group ? group.pattern_list : []).join(', ')} (none uploaded yet)`;
+  const label = group ? group.label : r.assignment;
+  return `<span class="chip is-max">
+      <span class="chip-v">best of ${escapeHtml(what)}</span>
+      <button type="button" data-unversion="${escapeHtml(label)}"
+        title="count its versions separately"
+        aria-label="count the versions of ${escapeHtml(label)} separately"
+        >&times;</button>
+    </span>`;
+}
+
+function subCell(r) {
   const from = maxOf(r.assignment);
   if (!from) return '';
 
@@ -1403,7 +1461,8 @@ function whatIfBox(a) {
   // one box per version set: the student sat one version, and types its
   // score here whichever it was
   const also = (a.also || []).length
-    ? `also ${a.also.join(', ')}: type the score of the version you sat. `
+    ? `one box for every version (${a.also.join(', ')}): type the score of `
+      + 'the version you sat. '
     : '';
   const why = `${also}${said}. click to waive it, drag onto another to take `
     + 'the best of both, or type a different score';
@@ -2015,6 +2074,11 @@ function runGrades() {
   drawWeightTable();
   drawInspector();
   if (pickedStudent()) drawStudent(state.form);
+  // the cards count what a category catches, which a new version group
+  // changes only once it has been graded
+  if (state.form && state.catKey !== gradedNames().join('\n')) {
+    drawCategories(state.form);
+  }
 }
 
 /* --------------------------------------------------------- the inspector */
@@ -3319,6 +3383,11 @@ $('weight-table').addEventListener('click', (e) => {
     return applyEdit('set_planned', { ass: unplan, points: 0 });
   }
 
+  const unversion = e.target.getAttribute('data-unversion');
+  if (unversion !== null) {
+    return applyEdit('remove_versions', { label: unversion });
+  }
+
   const unsub = e.target.getAttribute('data-unsub');
   if (unsub !== null) {
     applyEdit('unmerge', { target: unsub });
@@ -3527,6 +3596,16 @@ function assMenuHtml(ass) {
       escapeHtml(label)}</button>`;
 
   const row = [];
+  const group = groupOf(ass);
+  const ver = (((state.grades || {}).row_list || [])
+    .find((r) => r.assignment === ass) || {}).versions || [];
+  if (group) {
+    row.push(`<p class="menu-note">${ver.length
+      ? `the best of its ${ver.length} ${plural(ver.length, 'version')}: ${
+        escapeHtml(ver.join(', '))}`
+      : `its versions, ${escapeHtml(group.pattern_list.join(', '))}, are `
+        + 'not uploaded yet'}</p>`);
+  }
   if (excl.length) {
     row.push(item('count', 'count it again'));
     if (excl.some((x) => x !== ass)) {
@@ -3545,6 +3624,8 @@ function assMenuHtml(ass) {
       row.push(item('unmerge', `count ${sub.join(', ')} on its own again`));
     }
   }
+  if (group) row.push(item('unversion', 'count its versions separately'));
+  else if (!excl.length && !why) row.push(item('group', 'group versions…'));
   row.push(item('extra', 'extra credit', 'menuitemcheckbox'));
   if (planned) row.push(item('unplan', 'remove this planned assignment'));
   return row.join('');
@@ -3571,6 +3652,97 @@ function assMergeHtml(ass) {
       class="menu-back">back</button>`;
 }
 
+/* ------------------------------------------- grouping versions by pattern */
+
+/* Versions of one question, each its own gradescope assignment, graded as
+ * one: the label is the assignment from then on.  The form shows what the
+ * pattern matches, and anything grading would refuse, before it is written;
+ * the matching is python's (web.preview_versions), so what is previewed is
+ * what grading does. */
+function openGroupForm(ass) {
+  $('group-form').hidden = false;
+  $('group-open').setAttribute('aria-expanded', 'true');
+  if (ass) {
+    const guess = guessGroup(ass);
+    $('group-label').value = guess.label;
+    $('group-pattern').value = guess.pattern;
+  }
+  previewGroup();
+  $(ass ? 'group-pattern' : 'group-label').focus();
+}
+
+function closeGroupForm() {
+  $('group-form').hidden = true;
+  $('group-open').setAttribute('aria-expanded', 'false');
+  $('group-open').focus();
+}
+
+/* A starting point from one version's name: the letter after the quiz
+ * number is the version, so quiz1a_q1_bayes_bark_01 offers quiz1_q1 and
+ * quiz1?_q1_*, and exam2a offers exam2 and exam2?.  Anything else starts
+ * from the name itself. */
+function guessGroup(ass) {
+  const m = /^([a-z]+\d+)[a-z](_[a-z]+\d+)?(_.*)?$/.exec(ass);
+  if (!m) return { label: ass, pattern: ass };
+  return { label: m[1] + (m[2] || ''),
+           pattern: `${m[1]}?${m[2] || ''}${m[3] ? '_*' : ''}` };
+}
+
+let groupTimer = null;
+
+function previewGroup() {
+  clearTimeout(groupTimer);
+  const label = normName($('group-label').value);
+  const pattern = $('group-pattern').value.trim();
+  const out = $('group-preview');
+  $('group-apply').disabled = true;
+  if (!label || !pattern || !state.csv) {
+    out.innerHTML = '<p class="hint">type a label and a pattern to see ' +
+      'which assignments it takes in</p>';
+    return;
+  }
+
+  const res = toJs(state.api.preview_versions(state.csv, state.yaml, label,
+                                              pattern, state.name));
+  const n = res.member_list.length;
+  out.innerHTML = (n
+    ? `<p class="group-hit">takes in ${n} ${plural(n, 'assignment')}: ` +
+      `<span class="mono">${escapeHtml(res.member_list.join(', '))}</span>` +
+      '</p>'
+    : '<p class="group-hit">matches no assignment</p>') +
+    msgList(res.error ? [res.error] : [], 'error') +
+    msgList(res.warn_list, 'warn');
+  $('group-apply').disabled = !res.ok;
+}
+
+$('group-open').addEventListener('click', () => {
+  if ($('group-form').hidden) openGroupForm();
+  else closeGroupForm();
+});
+$('group-cancel').addEventListener('click', closeGroupForm);
+$('group-form').addEventListener('input', () => {
+  clearTimeout(groupTimer);
+  groupTimer = setTimeout(previewGroup, 150);
+});
+$('group-form').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    closeGroupForm();
+  }
+});
+$('group-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  previewGroup();
+  if ($('group-apply').disabled) return;
+  const label = normName($('group-label').value);
+  applyEdit('set_versions',
+            { label, pattern: $('group-pattern').value.trim() });
+  $('group-form').hidden = true;
+  $('group-open').setAttribute('aria-expanded', 'false');
+  const chip = assChipEl(label);
+  (chip || $('group-open')).focus();
+});
+
 document.addEventListener('click', (e) => {
   const menu = $('ass-menu');
   if (!menu) return;
@@ -3593,6 +3765,10 @@ document.addEventListener('click', (e) => {
   if (act === 'leave-out' || act === 'count') toggleExclude(ass);
   else if (act === 'merge') mergeInto(ass, btn.getAttribute('data-src'));
   else if (act === 'unmerge') applyEdit('unmerge', { target: ass });
+  else if (act === 'group') return openGroupForm(ass);
+  else if (act === 'unversion') {
+    applyEdit('remove_versions', { label: groupOf(ass).label });
+  }
   else if (act === 'extra') toggleExtra(ass);
   else if (act === 'unplan') applyEdit('set_planned', { ass, points: 0 });
 

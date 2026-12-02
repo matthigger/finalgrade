@@ -1737,3 +1737,30 @@ body.student-link header { padding: 1.2rem 0 .8rem; }
   font-size: .78rem;
   color: var(--ink-soft);
 }
+
+/* ---- grouping versions into one question ---- */
+
+.group-box { margin-top: .7rem; }
+
+.group-form {
+  margin-top: .5rem;
+  padding: .6rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  max-width: 44rem;
+}
+
+.group-fields { display: flex; gap: .8rem; flex-wrap: wrap; }
+.group-fields input { font-family: var(--mono); }
+
+.group-cheat { margin: .5rem 0; font-size: .8rem; }
+.group-cheat code { font-family: var(--mono); color: var(--ink-soft); }
+
+.group-preview .group-hit { margin: .3rem 0; font-size: .85rem; }
+.group-preview .mono { font-family: var(--mono); word-break: break-word; }
+
+.chip.ass .chip-ver {
+  font-size: .72rem;
+  color: var(--accent);
+  margin-left: .25rem;
+}
