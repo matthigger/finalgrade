@@ -692,6 +692,11 @@ function applyEdit(action, args) {
     $('pick-error').hidden = true;
   }
   refresh();
+  // said after the redraw, which rewrites the messages: an edit refused in
+  // silence reads as a control that does nothing
+  if (!res.ok && res.error) {
+    $('messages').innerHTML += msgList([res.error], 'error');
+  }
 }
 
 /* ------------------------------------------------------------- the check */
@@ -3902,9 +3907,9 @@ $('messages').addEventListener('click', (e) => {
   const from = e.target.getAttribute('data-makeup');
   if (from === null) return;
   const to = e.target.getAttribute('data-makeup-to');
-  applyEdit('set_substitute', {
-    target: to, ass_list: [...new Set([...(maxOf(to) || []), from])],
-  });
+  // the same one step as dragging it onto its partner: the makeup counts
+  // through the partner and stops counting under its own weight
+  mergeInto(to, from);
 });
 
 $('messages').addEventListener('click', (e) => {

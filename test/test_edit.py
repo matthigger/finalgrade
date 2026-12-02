@@ -379,6 +379,12 @@ class TestMerge:
 
         assert cfg(out).remove_list == ['exam2']
 
+    def test_refuses_a_source_named_inside_the_target(self):
+        """ leaving out exam2a would leave out exam2a_makeup with it """
+        with pytest.raises(PolicyError, match='exam2a_makeup too'):
+            edit.apply('', 'merge',
+                       dict(target='exam2a_makeup', source='exam2a'))
+
     def test_unmerge_counts_the_source_again(self):
         text = 'assignments:\n  exclude:\n    - hw9\n'
         out = edit.apply(text, 'merge', dict(target='exam2a', source='exam2b'))

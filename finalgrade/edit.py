@@ -443,7 +443,20 @@ def merge(data, target, source):
         data (CommentedMap): policy document, edited in place
         target (str): assignment that keeps its name and weight
         source (str): assignment whose score target may take instead
+
+    Raises:
+        PolicyError: source's name is part of target's, so leaving source
+            out would leave target out with it
     """
+    # assignments/exclude matches by fragment, so excluding exam2a would
+    # also exclude exam2a_makeup, the very assignment taking the better score
+    if normalize(source) in normalize(target):
+        raise PolicyError(
+            f'cannot leave out {source} without leaving out {target} too '
+            f'(a left-out name matches every assignment containing it); '
+            f'take the better of them the other way round, keeping '
+            f'{source}')
+
     section = (data.get('assignments') or {}).get('substitute') or {}
     cur = _name_list(section.get(target))
     set_substitute(data, target, list(dict.fromkeys([*cur, source])))
