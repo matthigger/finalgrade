@@ -123,19 +123,7 @@
     </details>
   </div>
 
-  <div class="cols instructor-only">
-
-    <details class="panel">
-      <summary>letter grades <span class="sub" id="letters-sub"></span></summary>
-      <div id="thresh-list"></div>
-      <div class="row">
-        <button type="button" id="thresh-add" class="small">add a
-          letter</button>
-        <button type="button" id="thresh-reset"
-          class="small secondary">back to defaults</button>
-      </div>
-      <p class="hint">One must reach 0, or a low grade has no letter.</p>
-    </details>
+  <div class="instructor-only">
 
     <details class="panel">
       <summary>roster <span class="sub" id="roster-count"></span></summary>
@@ -153,7 +141,10 @@
 
   </div>
 
-  <div class="panel instructor-only" id="inspect-panel" hidden>
+  <!-- the cutoffs sit beside the distribution they are read off.  the panel
+       stays up when grading fails, since a broken cutoff is one way it
+       fails, and only the chart half goes -->
+  <div class="panel instructor-only no-grades" id="inspect-panel">
     <div class="grades-head">
       <h2>inspect</h2>
       <div class="inspect-controls">
@@ -165,9 +156,29 @@
         </div>
       </div>
     </div>
-    <div id="stats"></div>
-    <p class="hint" id="mode-hint"></p>
-    <div id="chart"></div>
+    <div class="inspect-grid">
+      <div class="inspect-main">
+        <div id="stats"></div>
+        <p class="hint" id="mode-hint"></p>
+        <div class="chart-wrap">
+          <div id="chart"></div>
+          <div id="cut-layer" class="cut-layer"></div>
+        </div>
+      </div>
+
+      <div class="letters">
+        <h3>letter grades <span class="sub" id="letters-sub"></span></h3>
+        <div id="thresh-list"></div>
+        <div class="row">
+          <button type="button" id="thresh-add" class="small">add a
+            letter</button>
+          <button type="button" id="thresh-reset"
+            class="small secondary">back to defaults</button>
+        </div>
+        <p class="hint">Drag a letter's line on the overall grade, or type
+          its cutoff. One must reach 0, or a low grade has no letter.</p>
+      </div>
+    </div>
   </div>
 
   <div class="panel instructor-only" id="export-panel">

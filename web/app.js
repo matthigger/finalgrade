@@ -984,14 +984,30 @@ function drawThresh(form) {
   $('thresh-list').innerHTML = '<table class="thresh"><tbody>' +
     list.map((t, i) => `<tr>
       <td><input type="number" data-thresh="${i}" data-k="perc" min="0"
-        max="100" step="1" class="pct" value="${
+        max="100" step="${CUT_STEP * 100}" class="pct" value="${
         Math.round(t.perc * 1000) / 10}"></td>
       <td class="unit">% and up earns</td>
       <td><input type="text" data-thresh="${i}" data-k="letter" class="ltr"
         value="${escapeHtml(t.letter)}"></td>
+      <td class="thresh-n" data-letter-n="${i}"></td>
       <td><button type="button" class="x" data-thresh-drop="${i}"
         title="remove">&times;</button></td>
     </tr>`).join('') + '</tbody></table>';
+}
+
+/* How many students each letter holds, beside its cutoff: the number a
+ * cutoff is moved to change.  Filled in after grading, which runs after the
+ * form is drawn, and left blank while grading fails. */
+function drawLetterCount() {
+  const count = {};
+  for (const t of (state.grades || {}).letter_list || []) {
+    count[t.letter] = t.n;
+  }
+  document.querySelectorAll('#thresh-list [data-letter-n]').forEach((td) => {
+    const row = td.closest('tr');
+    const n = count[row.querySelector('[data-k="letter"]').value.trim()];
+    td.textContent = n ? `${n} student${n === 1 ? '' : 's'}` : '';
+  });
 }
 
 function threshFromForm() {
@@ -1748,7 +1764,7 @@ function drawRosterFilter(form) {
 
 function clearGrades() {
   state.grades = null;
-  $('inspect-panel').hidden = true;
+  $('inspect-panel').classList.add('no-grades');
   $('weight-table').innerHTML = '';
 }
 
@@ -1757,7 +1773,7 @@ function runGrades() {
 
   if (!res.ok) {
     state.grades = null;
-    $('inspect-panel').hidden = true;
+    $('inspect-panel').classList.add('no-grades');
     $('weight-table').innerHTML = '';
     $('messages').innerHTML += msgList([res.error], 'error');
     return;
@@ -1790,8 +1806,9 @@ function drawInspector() {
   const res = state.grades;
   if (!res) return;
 
-  $('inspect-panel').hidden = false;
+  $('inspect-panel').classList.remove('no-grades');
   drawStats(res);
+  drawLetterCount();
 
   if (!res.view_list.some((v) => v.key === state.view)) state.view = 'total';
 
@@ -1870,9 +1887,12 @@ function drawChart(pair, mode) {
 
   const shapes = [];
   const annotations = [];
+  // which cutoff each line is, by its index in thresh_list
+  state.cutList = [];
   if (state.view === 'total') {
-    for (const t of (state.grades.thresh_list || [])) {
-      if (t.perc <= 0 || t.perc > 1) continue;
+    (state.grades.thresh_list || []).forEach((t, i) => {
+      if (t.perc <= 0 || t.perc > 1) return;
+      state.cutList.push(i);
       shapes.push({
         type: 'line', x0: t.perc, x1: t.perc, yref: 'paper', y0: 0, y1: 1,
         line: { color: line, width: 1, dash: 'dot' },
@@ -1881,10 +1901,11 @@ function drawChart(pair, mode) {
         x: t.perc, y: 1, yref: 'paper', text: t.letter, showarrow: false,
         yanchor: 'bottom', font: { size: 10, color: ink }, opacity: .75,
       });
-    }
+    });
   }
 
-  Plotly.react($('chart'), traceList, {
+  const gd = $('chart');
+  Plotly.react(gd, traceList, {
     barmode: 'overlay',
     bargap: .06,
     margin: { l: 46, r: 14, t: 24, b: 42 },
@@ -1901,7 +1922,14 @@ function drawChart(pair, mode) {
     shapes,
     annotations,
     hovermode: 'closest',
-  }, { displayModeBar: false, responsive: true });
+  }, { displayModeBar: false, responsive: true }).then(() => {
+    // a resize redraws the plot without coming through here
+    if (!gd.cutBound) {
+      gd.on('plotly_afterplot', placeCutHandle);
+      gd.cutBound = true;
+    }
+    drawCutHandle();
+  });
 }
 
 function trace(hist, name, color) {
@@ -1935,6 +1963,169 @@ function trace(hist, name, color) {
       '<br>%{customdata[1]}<extra></extra>',
   };
 }
+
+/* ------------------------------------------------------ dragging a cutoff */
+
+/* The letter lines on the overall grade are handles, since a cutoff is
+ * decided by looking at this chart.  A drag moves the line and its cutoff's
+ * input together, snapped to CUT_STEP and held between its neighbours, and
+ * commits once, on release, through the edit typing the cutoff makes. */
+
+const CUT_STEP = .005;
+
+/* the strip above the plot, where the letter sits, grabs the line too */
+const CUT_LABEL_PX = 18;
+
+function drawCutHandle() {
+  if (!state.grades) return;
+  const list = state.grades.thresh_list;
+  $('cut-layer').innerHTML = state.cutList.map((i, k) =>
+    `<div class="cut-handle" data-cut="${k}" title="drag to move the ${
+      escapeHtml(list[i].letter)} cutoff"></div>`).join('') +
+    '<div class="cut-tip" hidden></div>';
+  placeCutHandle();
+}
+
+/* Read from the drawn lines rather than from the grades, so a line held
+ * mid-drag keeps its handle under the pointer. */
+function placeCutHandle() {
+  const gd = $('chart');
+  const full = gd._fullLayout;
+  if (!full || !full.xaxis || !gd.layout.shapes) return;
+  const size = full._size;
+  $('cut-layer').querySelectorAll('.cut-handle').forEach((el) => {
+    const shape = gd.layout.shapes[Number(el.dataset.cut)];
+    if (!shape) return;
+    el.style.left = `${size.l + full.xaxis.l2p(shape.x0)}px`;
+    el.style.top = `${size.t - CUT_LABEL_PX}px`;
+    el.style.height = `${size.h + CUT_LABEL_PX}px`;
+  });
+}
+
+/* the letter perc_to_letter gives, float_bonus included, so a student
+ * sitting on a cutoff lands on the same side of it here */
+function letterFor(perc, threshList) {
+  const t = threshList.find((row) => perc + 1e-8 >= row.perc);
+  return t ? t.letter : null;
+}
+
+function startCut(e) {
+  const el = e.target.closest('.cut-handle');
+  if (!el || e.button > 0 || !state.grades) return;
+  e.preventDefault();
+
+  const gd = $('chart');
+  const k = Number(el.dataset.cut);
+  const i = state.cutList[k];
+  const list = state.grades.thresh_list;
+  const range = gd._fullLayout.xaxis.range.slice();
+
+  // in whole steps: strictly between the neighbours (highest first, so the
+  // one above is i - 1), no higher than 100%, and on the plot
+  const above = i > 0 ? list[i - 1].perc : 1 + CUT_STEP;
+  const below = i + 1 < list.length ? list[i + 1].perc : 0;
+  const lo = Math.max(Math.floor(below / CUT_STEP + 1e-6) + 1,
+                      Math.ceil(range[0] / CUT_STEP - 1e-6));
+  const hi = Math.min(Math.ceil(above / CUT_STEP - 1e-6) - 1,
+                      Math.floor(range[1] / CUT_STEP + 1e-6),
+                      Math.round(1 / CUT_STEP));
+
+  state.cutDrag = { el, k, i, list, lo, hi, perc: list[i].perc, frame: 0,
+                    pointer: e.pointerId, x0: e.clientX, moved: false };
+  el.setPointerCapture(e.pointerId);
+  el.classList.add('on');
+
+  // the axis is held still while a line moves on it, and the bar labels
+  // stay out of the way
+  Plotly.Fx.unhover(gd);
+  Plotly.relayout(gd, { 'xaxis.range': range, hovermode: false });
+}
+
+function moveCut(e) {
+  const drag = state.cutDrag;
+  if (!drag) return;
+
+  // a click is not a drag, and neither is the hand settling on the line
+  if (!drag.moved && Math.abs(e.clientX - drag.x0) < 3) return;
+  drag.moved = true;
+  // neighbours closer than a step leave nowhere to go
+  if (drag.lo > drag.hi) return;
+
+  // by how far the pointer has moved, so grabbing the line off-centre
+  // does not jump it to the pointer
+  const xaxis = $('chart')._fullLayout.xaxis;
+  const shift = (e.clientX - drag.x0) / (xaxis.l2p(1) - xaxis.l2p(0));
+  const n = Math.round((drag.list[drag.i].perc + shift) / CUT_STEP);
+
+  drag.perc = Math.round(
+    Math.min(drag.hi, Math.max(drag.lo, n)) * CUT_STEP * 1e6) / 1e6;
+
+  if (!drag.frame) drag.frame = requestAnimationFrame(() => drawCut(drag));
+}
+
+function drawCut(drag) {
+  drag.frame = 0;
+  const { k, i, list, perc } = drag;
+  Plotly.relayout($('chart'), {
+    [`shapes[${k}].x0`]: perc, [`shapes[${k}].x1`]: perc,
+    [`annotations[${k}].x`]: perc,
+  });
+
+  const input = document.querySelector(
+    `#thresh-list [data-thresh="${i}"][data-k="perc"]`);
+  if (input) input.value = Math.round(perc * 1000) / 10;
+
+  // moving a cutoff only ever moves students across that one line, between
+  // its letter and the one below it
+  const moved = list.map((t, j) => (j === i ? { ...t, perc } : t));
+  const n = state.grades.mean_list.filter(
+    (m) => letterFor(m, list) !== letterFor(m, moved)).length;
+  const mine = list[i].letter;
+  const next = i + 1 < list.length ? list[i + 1].letter : '–';
+  const [from, to] = perc > list[i].perc ? [mine, next] : [next, mine];
+
+  const tip = $('cut-layer').querySelector('.cut-tip');
+  tip.hidden = false;
+  tip.innerHTML = `<b>${escapeHtml(mine)}</b> from ${
+    (perc * 100).toFixed(1)}%<br>` + (n
+    ? `${n} student${n === 1 ? '' : 's'} ${escapeHtml(from)} → ${
+      escapeHtml(to)}`
+    : 'no student changes letter');
+
+  const left = parseFloat(drag.el.style.left);
+  const flip = left + tip.offsetWidth + 14 > $('cut-layer').offsetWidth;
+  tip.style.left = `${flip ? left - tip.offsetWidth - 10 : left + 10}px`;
+  tip.style.top = `${parseFloat(drag.el.style.top) + CUT_LABEL_PX + 4}px`;
+}
+
+/* Release commits, through the inputs the drag has been writing to; a drag
+ * that ends where it began, or is cancelled, puts the chart back. */
+function endCut(keep) {
+  const drag = state.cutDrag;
+  if (!drag) return;
+  state.cutDrag = null;
+  if (drag.frame) cancelAnimationFrame(drag.frame);
+  if (drag.el.hasPointerCapture(drag.pointer)) {
+    drag.el.releasePointerCapture(drag.pointer);
+  }
+
+  const input = document.querySelector(
+    `#thresh-list [data-thresh="${drag.i}"][data-k="perc"]`);
+  if (keep && drag.perc !== drag.list[drag.i].perc && input) {
+    input.value = Math.round(drag.perc * 1000) / 10;
+    return applyEdit('set_grade_thresh', { thresh_list: threshFromForm() });
+  }
+  if (input) input.value = Math.round(drag.list[drag.i].perc * 1000) / 10;
+  drawInspector();
+}
+
+$('cut-layer').addEventListener('pointerdown', startCut);
+$('cut-layer').addEventListener('pointermove', moveCut);
+$('cut-layer').addEventListener('pointerup', () => endCut(true));
+$('cut-layer').addEventListener('pointercancel', () => endCut(false));
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.cutDrag) endCut(false);
+});
 
 /* --------------------------------------------------------- files & export */
 
