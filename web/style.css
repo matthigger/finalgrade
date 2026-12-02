@@ -158,7 +158,10 @@ h2 .sub {
 }
 
 @media (max-width: 900px) {
-  .head-grid { grid-template-columns: 1fr; }
+  /* minmax(0, ...): a bare 1fr grows to its widest unbreakable line, which
+     on a phone is wider than the screen */
+  .head-grid { grid-template-columns: minmax(0, 1fr); }
+  .head-grid .tagline, .head-grid .intro { overflow-wrap: anywhere; }
 }
 
 /* ---- the bar: what is loaded, and the saves ----
@@ -1505,8 +1508,7 @@ body.student-link .student-link-only:not([hidden]) { display: block; }
 
 body.student-link .intro,
 body.student-link .tagline:not(.student-link-only),
-body.student-link #drop,
-body.student-link #files { display: none; }
+body.student-link #drop { display: none; }
 
 body.student-link header { padding: 1.2rem 0 .8rem; }
 

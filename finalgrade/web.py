@@ -266,6 +266,7 @@ def grade(csv_text, yaml_text, name='scope.csv'):
         try:
             (gradebook, df_grade, df_raw, log), warn_list = _warn_list(
                 lambda: _grade_twice(policy, f_csv))
+            merged_dict = _merged_dict(policy, f_csv, gradebook)
         except FinalgradeError as e:
             return dict(ok=False, error=str(e), warn_list=[])
 
@@ -287,7 +288,8 @@ def grade(csv_text, yaml_text, name='scope.csv'):
                      for letter in _letter_order(policy, letter_count)],
         thresh_list=_thresh_list(policy.grade_thresh),
         student_list=_graded_student_list(gradebook, df_grade, policy,
-                                          prepare_log=log),
+                                          prepare_log=log,
+                                          merged_dict=merged_dict),
         row_list=build_table(gradebook, policy))
 
     out.update(build_view(gradebook, policy, df_grade, df_raw))
@@ -608,7 +610,59 @@ def _grade_twice(policy, f_csv):
     return gradebook, df_grade, df_raw, log
 
 
-def _graded_student_list(gradebook, df_grade, policy, prepare_log=None):
+def _merged_dict(policy, f_csv, gradebook):
+    """Find each substitute source that grading left out, as loaded.
+
+    A makeup merged into its partner is excluded, so the prepared gradebook
+    no longer has it -- yet it still counts, through the partner.  A
+    student's sheet needs a box for it, filled from the csv as it was read.
+
+    Args:
+        policy (Policy): the policy being graded
+        f_csv (pathlib.Path): the csv grading read
+        gradebook (Gradebook): the prepared gradebook
+
+    Returns:
+        merged_dict (dict): {source: (target, raw Gradebook)}, only sources
+            missing from gradebook.ass_list
+    """
+    src_dict = {src: target for target, src_list in policy.sub_dict.items()
+                for src in src_list if src not in gradebook.ass_list}
+    if not src_dict:
+        return {}
+    # the same csv grading just read, so anything it warns about has been
+    # said once already
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        raw = Gradebook.from_file(f_csv)
+        if policy.plan_dict:
+            raw.add_planned(policy.plan_dict)
+    return {src: (target, raw) for src, target in src_dict.items()
+            if src in raw.ass_list}
+
+
+def _merged_ass_list(merged_dict, policy, email):
+    """ a record per merged-away source, shaped like _student_ass_list's """
+    out_list = []
+    for src, (target, raw) in merged_dict.items():
+        perc = raw.df_perc.at[email, src] \
+            if email in raw.df_perc.index else float('nan')
+        submitted = bool(raw.df_submit.at[email, src]) \
+            if raw.df_submit is not None and email in raw.df_submit.index \
+            and src in raw.df_submit.columns else True
+        cat_hit = _cat_of(policy, target)
+        out_list.append(dict(
+            name=src, category=cat_hit[0] if cat_hit else None,
+            late_counts=False, late_cat=False, late_minutes=0,
+            perc=None if pd.isna(perc) else float(perc),
+            submitted=submitted, waived=False, late_days=0.0,
+            late_waived=False, planned=src in raw.planned_list,
+            points=float(raw.points[src]), merged_into=target))
+    return out_list
+
+
+def _graded_student_list(gradebook, df_grade, policy, prepare_log=None,
+                         merged_dict=None):
     """ one row per student: who they are and what they got """
     meta = gradebook.df_meta
     cat_list = list(policy.cat_weight_dict)
@@ -638,7 +692,8 @@ def _graded_student_list(gradebook, df_grade, policy, prepare_log=None):
             ass_list=_student_ass_list(
                 gradebook, policy, email, row, day_dict.get(str(email), {}),
                 counted_set(count_dict, email),
-                late_cat_set=frozenset(policy.cat_late_dict)),
+                late_cat_set=frozenset(policy.cat_late_dict))
+            + _merged_ass_list(merged_dict or {}, policy, email),
             late_dict={cat: d.get(email) for cat, d in late_dict.items()},
             late_day_dict=day_dict.get(str(email), {}),
             note=policy.note_dict.get(str(email), ''),

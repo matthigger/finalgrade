@@ -970,3 +970,35 @@ class TestNoStrayFiles:
             web.grade(csv_text, YAML_STD)
 
         assert set(folder.iterdir()) == before_set
+
+
+class TestMergedSourceBox:
+    """ a makeup merged into its partner still needs a box on the sheet """
+
+    @pytest.fixture
+    def yaml_text(self):
+        return (pathlib.Path(__file__).parents[1] / 'web'
+                / 'ex_policy_public.yaml').read_text()
+
+    def graded_ass(self, yaml_text, score_dict):
+        sheet = web.student_sheet(yaml_text)
+        csv = web.what_if(sheet['csv'], yaml_text, json.dumps(score_dict),
+                          name='you.csv')['csv']
+        res = web.grade(csv, yaml_text, 'you.csv')
+        assert res['ok'], res['error']
+        stud = res['student_list'][0]
+        return stud, {a['name']: a for a in stud['ass_list']}
+
+    def test_the_source_gets_a_box(self, yaml_text):
+        _, ass = self.graded_ass(yaml_text, {})
+
+        assert ass['exam2b']['merged_into'] == 'exam2a'
+        assert ass['exam2b']['category'] == ass['exam2a']['category']
+
+    def test_a_score_typed_there_counts(self, yaml_text):
+        low, _ = self.graded_ass(yaml_text, {'exam1': 80, 'exam2a': 50})
+        high, ass = self.graded_ass(
+            yaml_text, {'exam1': 80, 'exam2a': 50, 'exam2b': 90})
+
+        assert ass['exam2b']['perc'] == pytest.approx(.9)
+        assert high['mean'] > low['mean']

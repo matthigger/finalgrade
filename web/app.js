@@ -1334,7 +1334,11 @@ function scoreRows(graded, chipOf) {
 
 /* Clicking one waives it: the thing an instructor came here to do. */
 function scoreGrid(graded, stud) {
-  const block = scoreRows(graded, scoreChip);
+  // a merged-away makeup is the instructor's one decision, made in the
+  // table; it is only the student's sheet that needs a box to type it in
+  const block = scoreRows({
+    ...graded, ass_list: graded.ass_list.filter((a) => !a.merged_into),
+  }, scoreChip);
 
   return `<div class="waive-row block">
     <span class="field-k">scores <span class="sub">click to waive, drag
@@ -1394,7 +1398,9 @@ function whatIfBox(a) {
     ? '' : Math.round(a.perc * points * 100) / 100;
   const value = supposed ? state.whatIf[a.name] : earned;
 
-  const said = a.planned ? 'not assigned yet — suppose a score'
+  const said = a.merged_into
+    ? `counts through ${a.merged_into}: the better of the two is used`
+    : a.planned ? 'not assigned yet — suppose a score'
     : !a.submitted ? 'nothing handed in, so it counts as zero'
       : 'what you were given';
   const why = `${said}. click to waive it, drag onto another to take the `
@@ -1836,7 +1842,8 @@ function delta(stud, graded) {
   const seen = state.meanSeen[stud.email];
   state.meanSeen[stud.email] = graded.mean;
 
-  if (seen === undefined || graded.mean === null
+  // pyodide hands None across as undefined, so == null catches both
+  if (seen == null || graded.mean == null
       || Math.abs(graded.mean - seen) < 1e-9) {
     return '';
   }
@@ -2428,7 +2435,9 @@ function drawFiles() {
   if (state.solo) {
     part.push(fileRow({
       key: 'csv', label: 'Save your scores', name: state.name, primary: true,
-      dirty: gradedCsv() !== state.savedCsv ? 'unsaved scores' : '',
+      // kept in this browser is not at risk, so it is not unsaved either
+      dirty: gradedCsv() === state.savedCsv ? ''
+        : state.stored ? 'kept in this browser' : 'unsaved scores',
       note: 'save this to pick up where you left off',
     }));
   }
@@ -2483,7 +2492,9 @@ function drawFiles() {
  */
 function fileRow(row) {
   const dirty = row.dirty
-    ? `<span class="save-state${row.dirty === 'saved' ? '' : ' is-dirty'}">`
+    ? `<span class="save-state${
+      ['saved', 'kept in this browser'].includes(row.dirty) ? ''
+        : ' is-dirty'}">`
       + `${escapeHtml(row.dirty)}</span>` : '';
   const tag = row.tag
     ? `<span class="file-tag is-${row.tag}">${row.tag}</span>` : '';
