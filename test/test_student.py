@@ -416,31 +416,21 @@ class TestCompletionThreshold:
         return write_scope(tmp_path / 'scope2.csv',
                            dict(ASSIGN_STD, Quiz2=10), stud_list)
 
-    def test_it_is_written_out_as_the_exclusions_it_came_to(
+    def test_it_stays_behind_with_what_it_dropped(
             self, policy_thresh, f_grade_thresh):
+        """ quiz2 dropped from the class is still the student's to enter """
         text = student.policy_text(policy_thresh,
                                    f_grade=str(f_grade_thresh))
         data = yaml.load(text)
 
         assert 'exclude_complete_thresh' not in data['assignments']
-        assert data['assignments']['exclude'] == ['quiz2']
+        assert 'quiz2' not in (data['assignments'].get('exclude') or [])
+        assert 'quiz2' in data['assignments']['planned']
 
-    def test_the_students_still_get_the_same_grade(self, policy_thresh,
-                                                   f_grade_thresh, tmp_path):
-        want_dict = graded(f_grade_thresh, policy_thresh)
-        text = student.policy_text(policy_thresh,
-                                   f_grade=str(f_grade_thresh))
+    def test_without_the_gradebook_it_is_written_too(self, policy_thresh):
+        text = student.policy_text(policy_thresh)
 
-        for email in EMAIL_TUP:
-            got = student_grade(
-                own_sheet(f_grade_thresh, policy_thresh, email), text,
-                tmp_path)
-            assert got[ME] == want_dict[email], email
-
-    def test_without_the_gradebook_it_is_refused(self, policy_thresh):
-        """ handing it over meaning something else is the one bad option """
-        with pytest.raises(PolicyError, match='exclude_complete_thresh'):
-            student.policy_text(policy_thresh)
+        assert 'exclude_complete_thresh' not in text
 
 
 class TestTheSheet:

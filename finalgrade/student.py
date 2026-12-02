@@ -30,12 +30,11 @@ import warnings
 import pandas as pd
 
 from .assign_list import AssignmentList, normalize
-from .errors import FinalgradeError, PolicyError
+from .errors import FinalgradeError
 from .gradebook import EVERYONE, Gradebook
 from .policy import YAML_KEY_DICT
 
-__all__ = ['policy_text', 'blank_csv', 'add_scores', 'roster_dict',
-           'resolve_thresh']
+__all__ = ['policy_text', 'blank_csv', 'add_scores', 'roster_dict']
 
 # every section of a policy, sorted by whether it goes to the class.  the
 # two tuples below have to account for all of YAML_KEY_DICT -- checked at
@@ -168,56 +167,6 @@ def _late_section(cat_late_dict):
     return out_dict
 
 
-def _thresh_exclude(policy, f_grade):
-    """ the assignments exclude_complete_thresh came to, by name
-
-    Run rather than recomputed: the threshold is applied part way through
-    prepare(), after the exclusions and substitutions that decide what there
-    is to count, so the only way to be sure of its answer is to ask it.  The
-    same policy with the threshold taken out says what the class would have
-    had without it, and the difference is what it removed.
-    """
-    import warnings
-
-    def survivor_set(thresh):
-        _policy = dataclasses.replace(policy, exclude_complete_thresh=thresh)
-        gradebook = Gradebook.from_file(f_grade)
-        _policy.prepare(gradebook)
-        return set(gradebook.ass_list)
-
-    with warnings.catch_warnings():
-        # the same csv is about to be graded for real, which is where these
-        # belong.  twice is noise, and one of them is raised by a class of
-        # one that this is here to prevent
-        warnings.simplefilter('ignore')
-        return sorted(survivor_set(0) - survivor_set(
-            policy.exclude_complete_thresh))
-
-
-def resolve_thresh(policy, f_grade):
-    """ the same policy with exclude_complete_thresh written out by name
-
-    Every student's file needs the same answer to it, and asking costs two
-    runs over the class, so the instructor's policy is resolved once and the
-    files are written from the result.
-
-    Args:
-        policy (Policy): the instructor's own policy
-        f_grade (str): the csv the class is graded from
-
-    Returns:
-        policy (Policy): with the threshold replaced by the exclusions it
-            came to, or the policy itself when it set no threshold
-    """
-    if not policy.exclude_complete_thresh:
-        return policy
-
-    return dataclasses.replace(
-        policy, exclude_complete_thresh=0,
-        remove_list=list(policy.remove_list) + _thresh_exclude(policy,
-                                                               f_grade))
-
-
 def roster_dict(f_grade):
     """ every assignment the export holds, with what it is out of
 
@@ -280,25 +229,20 @@ def policy_text(policy, f_grade=None):
 
     Args:
         policy (Policy): the instructor's own policy
-        f_grade (str): the csv the class is graded from.  the assignment
-            roster is read from it, and exclude_complete_thresh resolved
-            against it -- the threshold cannot be evaluated over one
-            student, so without the gradebook a policy using it is refused
-            rather than handed over meaning something else
+        f_grade (str): the csv the class is graded from; the assignment
+            roster is read from it
 
     Returns:
         text (str): contents of a policy.yaml
     """
     from . import edit
 
+    # a completion rate over a class of one is 100% or 0%, so the threshold
+    # stays behind.  so does what it dropped: work not graded yet is the
+    # usual reason, and a student leaves that blank (counting for nobody) or
+    # waives it themselves
     if policy.exclude_complete_thresh:
-        if f_grade is None:
-            raise PolicyError(
-                'exclude_complete_thresh is a completion rate over a class, '
-                'and a student has a class of one: it would drop every '
-                'assignment they have not handed in.  the gradebook is '
-                'needed to write down which assignments it excluded')
-        policy = resolve_thresh(policy, f_grade)
+        policy = dataclasses.replace(policy, exclude_complete_thresh=0)
 
     if f_grade is not None:
         policy = with_roster(policy, f_grade)

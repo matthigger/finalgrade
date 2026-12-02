@@ -104,13 +104,14 @@ nobody until a score arrives* is exactly the one a blank sheet wants, so the
 roster needs no section of its own. An assignment you had already planned
 keeps your max points; yours is the deliberate figure.
 
-**`exclude_complete_thresh` is resolved rather than copied.** A completion
-rate over a class of one is 100% or 0%, so the threshold as written would drop
-every assignment that student has yet to hand in — the opposite of what it is
-for. Instead your class is graded with the threshold and without it, and the
-assignments it actually removed are written into `assignments/exclude` by
-name. The student's file therefore excludes what your run excluded, for the
-reason your run excluded it.
+**`exclude_complete_thresh` stays behind, and so does what it dropped.** A
+completion rate over a class of one is 100% or 0%, so the threshold would
+drop every assignment that student has yet to hand in. The assignments it
+dropped from your run are not left out either: work not graded yet is the
+usual reason a threshold drops something, and a student whose score is
+already back should be able to enter it. A student leaves the rest blank,
+which counts for nobody, or waives it on their sheet. Anything that should
+be left out for everyone goes under `assignments/exclude` by name.
 
 ## Blank is not zero
 
