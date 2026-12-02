@@ -1,0 +1,43 @@
+# a posted policy for the course on the two gradescope pages beside it: its
+# assignments are the pages' titles, plus a version set (quiz3a, quiz3b) that
+# neither page shows, and hw1_math out of 32 where gradescope says 64
+category:
+  weight:
+    hw: 50
+    puzz: 10
+    quiz: 10
+    exam: 30
+  late_penalty:
+    hw:
+      penalty_per_day: 0.1
+      excuse_day: 2
+      grace_period_minutes: 60
+assignments:
+  planned:
+    hw1_math: 32.0
+    hw1_prog: 36.0
+    hw2_math: 59.0
+    hw2_prog: 41.0
+    hw3_math: 37.0
+    hw3_prog: 63.0
+    hw4_math: 40.0
+    hw4_prog: 60.0
+    hw5_math: 24.0
+    hw5_prog: 76.0
+    hw6_math: 50.0
+    hw6_prog: 52.0
+    hw7_math: 78.0
+    hw7_prog: 22.0
+    hw8_math: 76.0
+    hw8_prog: 24.0
+    hw9_math: 60.0
+    "puzz1 (prisoner's dilemma)": 5.0
+    puzz3 (peekaboo): 5.0
+    puzz5 (hand register): 5.0
+    puzz8 (mastermind): 5.0
+    puzz9 (battery): 5.0
+    quiz3a: 20.0
+    quiz3b: 20.0
+    exam1: 100.0
+    exam2: 100.0
+    exam3: 50.0

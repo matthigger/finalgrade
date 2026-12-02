@@ -1,0 +1,165 @@
+Name	Status	
+ReleasedDue (EST)
+
+hw1_prog	
+24.0 / 36.0
+	
+Sep 12 at 12:00AMSep 19 at 11:59PM
+Late Due Date: Sep 21 at 11:59PM
+
+hw1_math	
+46.0 / 64.0
+	
+Sep 12 at 5:24PMSep 19 at 11:59PM
+Late Due Date: Sep 21 at 11:59PM
+
+puzz1 (prisoner's dilemma)	
+4.0 / 5.0
+	
+Sep 12 at 5:27PMSep 21 at 11:59PM
+
+hw2_math	
+57.5 / 59.0
+	
+Sep 19 at 12:00AMSep 26 at 11:59PM
+Late Due Date: Sep 28 at 11:59PM
+
+hw3_math	
+21.5 / 37.0
+	
+Sep 26 at 12:00AMOct 03 at 11:59PM
+Late Due Date: Oct 05 at 11:59PM
+
+hw4_math	
+36.0 / 40.0
+	
+Oct 03 at 1:00AMOct 10 at 11:59PM
+Late Due Date: Oct 11 at 11:59PM
+
+hw5_math	
+17.5 / 24.0
+	
+Oct 17 at 1:00AMOct 24 at 11:59PM
+Late Due Date: Oct 26 at 11:59PM
+
+hw6_math	
+34.0 / 50.0
+	
+Oct 24 at 1:00AMNov 01 at 11:59PM
+Late Due Date: Nov 03 at 11:59PM
+
+hw7_math	
+77.5 / 78.0
+6 Hours, 3 Minutes Late
+	
+Oct 31 at 1:00AMNov 07 at 11:59PM
+Late Due Date: Nov 09 at 11:59PM
+
+hw8_math	
+43.5 / 76.0
+1 Hour, 7 Minutes Late
+	
+Nov 07 at 1:00AMNov 14 at 11:59PM
+Late Due Date: Nov 15 at 11:59PM
+
+hw9_math	
+47.0 / 60.0
+	
+Nov 21 at 1:01AMDec 05 at 11:59PM
+Late Due Date: Dec 07 at 11:59PM
+
+hw2_prog	
+37.5 / 41.0
+	
+Sep 24 at 11:42AMSep 26 at 11:59PM
+Late Due Date: Sep 28 at 11:59PM
+
+hw3_prog	
+54.0 / 63.0
+	
+Sep 26 at 12:00AMOct 03 at 11:59PM
+Late Due Date: Oct 05 at 11:59PM
+
+hw4_prog	
+33.5 / 60.0
+	
+Oct 03 at 12:00AMOct 10 at 11:59PM
+Late Due Date: Oct 11 at 11:59PM
+
+hw5_prog	
+52.0 / 76.0
+	
+Oct 17 at 12:00AMOct 24 at 11:59PM
+Late Due Date: Oct 26 at 11:59PM
+
+hw6_prog	
+37.0 / 52.0
+	
+Oct 24 at 1:00AMNov 01 at 11:59PM
+Late Due Date: Nov 03 at 11:59PM
+
+hw7_prog	
+17.5 / 22.0
+	
+Oct 31 at 1:00AMNov 07 at 11:59PM
+Late Due Date: Nov 09 at 11:59PM
+
+hw8_prog	
+14.0 / 24.0
+	
+Nov 07 at 1:00AMNov 14 at 11:59PM
+Late Due Date: Nov 15 at 11:59PM
+
+puzz3 (peekaboo)	
+3.5 / 5.0
+	
+Sep 26 at 12:00AMOct 12 at 11:59PM
+
+exam1	
+68.5 / 100.0
+	
+puzz5 (hand register)	
+3.5 / 5.0
+	
+Oct 17 at 12:00AMNov 02 at 11:59PM
+
+puzz8 (mastermind)	
+4.5 / 5.0
+	
+Nov 11 at 12:00AMNov 30 at 11:59PM
+
+exam2	
+98.0 / 100.0
+	
+puzz9 (battery)	
+4.5 / 5.0
+	
+Nov 26 at 12:00AMDec 07 at 11:59PM
+
+exam_2 makeup: problem 2	
+No Submission
+	
+exam_2 makeup: problem 3	
+8.0 / 13.0
+	
+exam_2 makeup: problem 4	
+No Submission
+	
+exam_2 makeup: problem 5	
+No Submission
+	
+exam_2 makeup: problem 6	
+10.0 / 15.0
+	
+exam_2 makeup: problem 7	
+No Submission
+	
+exam_2 makeup: problem 8	
+No Submission
+	
+exam_2 makeup: problem 9	
+No Submission
+	
+exam3	
+34.5 / 50.0
+	
