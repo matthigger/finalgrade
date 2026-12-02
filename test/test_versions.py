@@ -346,6 +346,13 @@ class TestCheck:
         assert [a.points for a in report.ass_list
                 if a.name == 'quiz1_q1'] == [20]
 
+    def test_excluded_label_keeps_its_points(self, f_scope, write_policy):
+        policy = Policy.from_file(write_policy(
+            VERSIONS + '  exclude: [quiz1_q2]\n'))
+        report = build_report(policy, str(f_scope))
+        assert [(a.name, a.points) for a in report.excluded_list] == [
+            ('quiz1_q2', 10)]
+
     def test_error_is_reported(self, f_scope, write_policy):
         policy = Policy.from_file(write_policy(
             'assignments:\n  versions:\n    q9: quiz9?_*\n'))

@@ -231,13 +231,18 @@ def build_report(policy, f_grade):
             cat_list=[cat for cat, a_list in cat_ass_dict.items()
                       if ass in a_list]))
 
+    # a label excluded after combining has no column before or after
+    label_point = {label: float(points_0[member_list[0]])
+                   for label, member_list
+                   in gradebook.version_member_dict.items()}
     for ass, reason in sorted(record.items()):
         # a 0 point assignment never reached the gradebook, so it has no
         # completion count to report
         has_stat = ass in complete_0.index
         report.excluded_list.append(AssignmentRow(
             name=ass,
-            points=float(points_0[ass]) if ass in points_0.index else None,
+            points=float(points_0[ass]) if ass in points_0.index
+            else label_point.get(ass),
             n_complete=int(complete_0[ass]) if has_stat else None,
             n_student=n_student_0 if has_stat else None,
             excluded_by=reason))
