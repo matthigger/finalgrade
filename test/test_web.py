@@ -749,6 +749,26 @@ class TestStudentSheet:
                 if a['late_days']}
         assert late == {'hw1': 3}
 
+    def test_a_dropped_score_can_still_be_late(self):
+        """ days late are asked of every score a penalty could act on
+
+        Two homeworks typed under drop lowest 1 leave one dropped, so it
+        charges nothing; the page still needs a days-late box for it, since
+        the next score typed can bring it back into the grade.
+        """
+        import pathlib
+
+        text = (pathlib.Path('web') / 'ex_policy_public.yaml').read_text()
+        graded = web.grade(filled_sheet(text, {'hw1': 9, 'hw2': 5}), text)
+        ass_dict = {a['name']: a
+                    for a in graded['student_list'][0]['ass_list']}
+
+        assert ass_dict['hw2']['late_cat']
+        assert not ass_dict['hw2']['late_counts']
+        assert ass_dict['hw1']['late_counts']
+        # no penalty on quizzes, so no question of lateness there
+        assert not ass_dict['quiz1']['late_cat']
+
 
 def res_email():
     from finalgrade import student

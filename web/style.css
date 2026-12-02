@@ -1295,3 +1295,69 @@ body.solo .instructor-only { display: none; }
 
 .chip.is-adjust button:hover { color: var(--bad); }
 
+
+/* ------------------------------------------------------ the student link
+
+   A page opened from a student link is for one reader, so the instructor's
+   header goes: no intro, no drop box, no files line.  The score sheet is the
+   first thing below the title, which on a phone is the difference between
+   seeing it and scrolling a screen and a half to find it. */
+
+.student-link-only { display: none; }
+body.student-link .student-link-only:not([hidden]) { display: block; }
+
+body.student-link .intro,
+body.student-link .tagline:not(.student-link-only),
+body.student-link #drop,
+body.student-link #files { display: none; }
+
+body.student-link header { padding: 1.2rem 0 .8rem; }
+
+/* the link itself, shown once copied so it can be checked or copied by hand */
+.student-link-url {
+  width: min(36rem, 100%);
+  margin-top: .2rem;
+  font-family: var(--mono);
+  font-size: .75rem;
+  color: var(--ink-soft);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: .15rem .35rem;
+}
+
+/* what the posted policy does, a line per category */
+.sum-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: .82rem;
+  flex: 1 1 20rem;
+}
+
+/* three columns, so a long rule wraps under itself rather than under the
+   category name */
+.sum-list li {
+  display: grid;
+  grid-template-columns: 3.5rem 3.2rem minmax(0, 1fr);
+  gap: .5rem;
+  align-items: baseline;
+}
+.sum-k { font-family: var(--mono); overflow-wrap: anywhere; }
+.sum-w { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sum-v { color: var(--ink-soft); }
+
+.store-note { flex-basis: 100%; margin-top: .3rem; }
+
+/* a late box on a score that is dropped for now: still a question worth
+   answering, just not one costing anything yet */
+.chip.late-c.whatif.is-uncounted { opacity: .65; }
+
+/* a phone: the category name goes above its scores rather than beside them,
+   which gives the score boxes the width to sit two to a row instead of one */
+@media (max-width: 600px) {
+  body.solo .panel { padding: .9rem .7rem; }
+  body.solo .stud-card { padding: .5rem; }
+  body.solo .grid-group { display: block; }
+  body.solo .grid-k { display: block; margin-bottom: .2rem; }
+}

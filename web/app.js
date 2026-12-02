@@ -91,6 +91,13 @@ const state = {
   // the csv the grades are computed from: the one that was loaded, with
   // those entries written in.  the same string when there are none
   csvGraded: null,
+  // where a student's typing is kept in this browser, keyed by the posted
+  // policy it was typed against, and that policy's text.  null for a class
+  studentKey: null,
+  studentBase: null,
+  // whether the last write to that storage took: false where the browser
+  // keeps nothing, so the page can say the file is the only copy
+  stored: false,
 };
 
 const NEED_POLICY = 'This is one student\'s row, so it is being read as ' +
@@ -144,6 +151,7 @@ await micropip.install(${JSON.stringify(wheelList)}, deps=False)
       '<p class="hint">This page needs a browser with WebAssembly, and a ' +
       'network connection the first time it loads.</p>';
   }
+  if (state.api) await openStudentLink();
 }
 
 /* Wheel filenames carry versions, so they are written at build time into
@@ -429,7 +437,11 @@ function useStudentYaml(name, text) {
   setYaml(text);
   state.savedYaml = text;
   state.seedYaml = null;
+  // no key while the blank sheet draws, or its first refresh would store
+  // the empty sheet over what this browser kept
+  state.studentKey = null;
   useCsv(SHEET_NAME, res.csv, { sheet: true, nAss: res.n_ass });
+  resumeStudentWork(text);
 }
 
 function setYaml(text) {
@@ -452,6 +464,7 @@ function refresh() {
   }
   drawFiles();
   drawExport();
+  storeStudentWork();
 }
 
 /* A category nothing has been entered into weighs on nothing, so a grade that
@@ -1043,13 +1056,10 @@ function drawStudent(form) {
   $('stud-card').innerHTML = `
     <div class="stud-card">
       <div class="stud-head">
-        <span class="stud-name">${escapeHtml(
-          [stud.first, stud.last].filter(Boolean).join(' ') || stud.email)
-        }</span>
-        <span class="stud-email">${escapeHtml(stud.email)}</span>
+        ${studHeadName(stud)}
         ${graded ? `<button type="button" class="link stud-file"
           id="stud-csv">${escapeHtml(
-    state.solo ? SHEET_NAME : studentFile(stud))}</button>` : ''}
+    state.solo ? `save ${SHEET_NAME}` : studentFile(stud))}</button>` : ''}
         ${graded
           ? `<span class="stud-grade">${delta(stud, graded)}${pct(graded.mean)}
               <span class="stud-letter">${escapeHtml(graded.letter)}</span>
@@ -1057,6 +1067,7 @@ function drawStudent(form) {
           : '<span class="empty">no grade yet</span>'}
       </div>
       ${graded ? catRow(graded) : ''}
+      ${state.solo ? policySummary(form, graded) : ''}
       ${graded ? scoreBlock(graded, stud) : ''}
       ${graded ? lateGrid(graded) : ''}
       ${excuseRow(form, stud)}
@@ -1148,6 +1159,7 @@ function whatIfGrid(graded, stud) {
       compute your final grade. Scores marked as "—" are
       ignored.${clear}</span></span>
     <div class="grid">${block}${maxGroup(stud)}</div>
+    ${storeNote()}
   </div>`;
 }
 
@@ -1361,8 +1373,11 @@ function dropSubstitute(fromName, toName) {
  * a penalty can be forgiven before it is incurred as readily as after, and
  * not the ones in categories with no penalty, where lateness is trivia. */
 function lateGrid(graded) {
+  // a student is asked about every score a penalty could act on, counted or
+  // not: the one dropped today can count once the next score is typed
   const list = graded.ass_list.filter(
-    (a) => a.late_counts && (a.submitted || a.late_days));
+    (a) => (state.solo ? a.late_cat : a.late_counts)
+      && (a.submitted || a.late_days));
   if (!list.length) return '';
 
   if (state.solo) return lateBoxGrid(graded, list);
@@ -1391,7 +1406,8 @@ function lateGrid(graded) {
  * days late off the export; a student has to say, so each one is a box.
  *
  * Only work with a score in it appears, which is the filter lateGrid already
- * applies: there is nothing to be late on until something was handed in. */
+ * applies: there is nothing to be late on until something was handed in.
+ * A score dropped from the grade keeps its box, marked as costing nothing. */
 function lateBoxGrid(graded, list) {
   const late = graded.late_dict || {};
   const summary = Object.entries(late)
@@ -1446,8 +1462,13 @@ function lateBox(a) {
       a.name)} — for one you were told was excused">forgive</button>`
     : '';
 
+  // a score dropped from the grade charges nothing, and says why
+  const idle = a.late_counts ? '' : ` title="${escapeHtml(a.name)} is not in `
+    + 'your grade right now, so its lateness costs nothing"';
+
   return `<span class="chip late-c whatif${entered ? ' is-supposed' : ''}${
-    a.late_days ? ' is-late' : ''}">
+    a.late_days ? ' is-late' : ''}${a.late_counts ? '' : ' is-uncounted'}"${
+    idle}>
     <span class="chip-k">${escapeHtml(a.name)}</span>
     <span class="chip-v"><input type="number" step="1" min="0"
       data-whatif-day="${escapeHtml(a.name)}" value="${value}"
@@ -2044,6 +2065,8 @@ function drawFiles() {
                       + 'grades'));
   }
 
+  if (state.grades && !state.solo) part.push(studentLinkRow());
+
   if (state.canvasText && !state.sourceIsCanvas) {
     part.push(fileRow('canvas', state.canvasName,
                       'your canvas gradebook, to merge grades back into'));
@@ -2233,6 +2256,295 @@ function runBanner() {
 
 function stamped(stem, ext) {
   return `${stem}_${new Date().toISOString().slice(0, 10)}.${ext}`;
+}
+
+/* ---------------------------------------------------------- student link
+
+ * The posted policy as a link instead of a file.  A student given a file has
+ * to find this page, drop it here and keep a csv to resume; a link carries
+ * the same text in its hash, compressed, and opens straight onto the score
+ * sheet.  The hash never leaves the browser -- it is not sent with the page
+ * request -- so the link is exactly as private as the file. */
+
+const LINK_KEY = 'student';
+
+/* Their typing is kept in this browser, under a hash of the policy text it
+ * was typed against: a new posted policy is a new sheet, while reopening the
+ * link -- or dropping the same file -- finds the old one. */
+const STORE_PREFIX = 'finalgrade.student.';
+
+/* the compressed policy in this page's hash, or null when there is none */
+function studentLinkCode() {
+  const m = location.hash.match(new RegExp(`^#${LINK_KEY}=([\\w-]+)$`));
+  return m ? m[1] : null;
+}
+
+/* Before python loads, so a student never sees the instructor's half of the
+ * page arrive and then vanish. */
+function markStudentLink() {
+  document.body.classList.toggle('student-link', studentLinkCode() !== null);
+}
+
+async function encodePolicy(text) {
+  const stream = new Blob([text]).stream()
+    .pipeThrough(new CompressionStream('deflate-raw'));
+  const buf = new Uint8Array(await new Response(stream).arrayBuffer());
+  let bin = '';
+  for (const b of buf) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function decodePolicy(code) {
+  const b64 = code.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
+  const buf = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  const stream = new Blob([buf]).stream()
+    .pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Response(stream).text();
+}
+
+/* The student's way in by link: the same door a dropped policy goes
+ * through, so the two cannot disagree about what a student sees. */
+async function openStudentLink() {
+  const code = studentLinkCode();
+  if (code === null) return;
+
+  let text;
+  try {
+    text = await decodePolicy(code);
+  } catch (err) {
+    document.body.classList.remove('student-link');
+    return showPickError('This student link is damaged, perhaps cut short '
+      + 'when it was pasted. Ask for it again, or drop the '
+      + `${NAME_PUBLIC} file here instead.`);
+  }
+
+  useStudentYaml(NAME_PUBLIC, text);
+  // a policy that will not open leaves the page needing the drop box back
+  if (!state.sheet) document.body.classList.remove('student-link');
+}
+
+/* one more row of the files line, beside the policy it encodes */
+function studentLinkRow() {
+  return '<span class="file-row"><button type="button" class="link" '
+    + 'id="student-link">copy student link</button><span class="file-note">'
+    + `the same ${NAME_PUBLIC} as a link, which opens straight onto a score `
+    + 'sheet</span></span>';
+}
+
+/* The link is shown as well as copied: a clipboard the browser refuses is
+ * otherwise a button that did nothing, and a link the instructor can see is
+ * one they can open to check before posting it. */
+async function copyStudentLink(button) {
+  const part = fileOf('public');
+  if (!part) return;
+
+  const url = new URL(location.href);
+  url.search = '';
+  url.hash = `${LINK_KEY}=${await encodePolicy(part[0])}`;
+  const link = url.toString();
+
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(link);
+    copied = true;
+  } catch (err) {
+    // no clipboard: the box below is selected for copying by hand
+  }
+
+  const row = button.closest('.file-row');
+  let box = row.querySelector('.student-link-url');
+  if (!box) {
+    box = document.createElement('input');
+    box.className = 'student-link-url';
+    box.readOnly = true;
+    box.setAttribute('aria-label', 'student link');
+    row.appendChild(box);
+  }
+  box.value = link;
+  button.textContent = copied ? 'copied student link' : 'copy student link';
+  if (!copied) box.select();
+}
+
+/* A short, stable hash of the policy text, to key storage by.  Not for
+ * security: it only has to tell one posted policy from another (cyrb53). */
+function textHash(text) {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507)
+    ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507)
+    ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+/* Storage can be missing, full or refused outright (private windows, some
+ * embedded browsers), and the page has to work the same without it. */
+function storeGet(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key));
+  } catch (err) {
+    return null;
+  }
+}
+
+function storeSet(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+function storeDrop(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch (err) {
+    // nothing kept is nothing to forget
+  }
+}
+
+/* whether a write would take, without keeping anything */
+function storeWorks() {
+  const ok = storeSet(STORE_PREFIX + 'probe', 1);
+  storeDrop(STORE_PREFIX + 'probe');
+  return ok;
+}
+
+/* only the entries that can be what the boxes hold */
+function numberDict(obj) {
+  const out = {};
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+  }
+  return out;
+}
+
+/* What this browser kept for this policy, put back as if typed again.
+ * Adjustments the student made live in their copy of the policy, so that is
+ * kept too, beside the text it was edited from. */
+function resumeStudentWork(text) {
+  if (!state.sheet) return;
+  state.studentKey = STORE_PREFIX + textHash(text);
+  state.studentBase = text;
+  state.stored = storeWorks();
+
+  const saved = storeGet(state.studentKey);
+  // nothing to restore, but the sheet should say whether it will be kept
+  if (!saved || typeof saved !== 'object') return drawStudent(state.form);
+
+  state.whatIf = numberDict(saved.whatIf);
+  state.whatIfDay = numberDict(saved.whatIfDay);
+  if (typeof saved.yaml === 'string' && saved.yaml) setYaml(saved.yaml);
+  refresh();
+}
+
+/* Called after every redraw.  Nothing typed is nothing stored, so a student
+ * who clears their sheet leaves nothing behind in the browser either. */
+function storeStudentWork() {
+  if (!state.studentKey || !state.sheet) return;
+
+  const yaml = state.yaml !== state.studentBase ? state.yaml : null;
+  if (!Object.keys(state.whatIf).length
+      && !Object.keys(state.whatIfDay).length && !yaml) {
+    storeDrop(state.studentKey);
+    state.stored = storeWorks();
+    return;
+  }
+
+  state.stored = storeSet(state.studentKey, {
+    whatIf: state.whatIf, whatIfDay: state.whatIfDay, yaml, time: Date.now(),
+  });
+  // kept is not at risk, so the exit guard has nothing to stop them over
+  if (state.stored && yaml) markSaved(state.yaml);
+}
+
+/* where the typing is kept, under the boxes it is about */
+function storeNote() {
+  if (!state.studentKey) return '';
+  if (!state.stored) {
+    return '<p class="hint store-note">This browser is not keeping what you '
+      + `type, so save ${SHEET_NAME} to keep it.</p>`;
+  }
+  return '<p class="hint store-note">What you type is kept in this browser '
+    + 'only, and comes back when you reopen this page. <button type="button" '
+    + 'class="link" id="store-clear">clear my scores</button></p>';
+}
+
+/* Forgets everything kept for this policy -- scores, days late, and any
+ * adjustments -- and starts the sheet again from the posted policy. */
+function clearStudentWork() {
+  if (!confirm('Clear every score, day late and adjustment you have entered '
+    + 'for this policy? This cannot be undone.')) return;
+  storeDrop(state.studentKey);
+  state.whatIf = {};
+  state.whatIfDay = {};
+  setYaml(state.studentBase);
+  state.savedYaml = state.studentBase;
+  refresh();
+}
+
+/* Who the card is about, said once.  A blank sheet's student is "you", with
+ * no name, which would otherwise be printed as name and email both. */
+function studHeadName(stud) {
+  const name = [stud.first, stud.last].filter(Boolean).join(' ');
+  if (state.solo && !name && stud.email === 'you') return '';
+  return `<span class="stud-name">${escapeHtml(name || stud.email)}</span>`
+    + (name ? `<span class="stud-email">${escapeHtml(stud.email)}</span>`
+      : '');
+}
+
+/* What the posted policy does, in a line per category, so a student reads
+ * the rules before typing scores into them.  From the same form the
+ * instructor's controls are drawn from, plus the graded assignment list for
+ * how many each category holds. */
+function policySummary(form, graded) {
+  if (!form.cat_list.length) return '';
+
+  const nDict = {};
+  for (const a of (graded && graded.ass_list) || []) {
+    if (a.category) nDict[a.category] = (nDict[a.category] || 0) + 1;
+  }
+
+  const row = (c) => {
+    const part = [];
+    const n = nDict[c.name] || 0;
+    part.push(`${n} ${plural(n, 'assignment')}`);
+    if (c.drop_low) part.push(`lowest ${c.drop_low} dropped`);
+    if (c.keep_high) part.push(`best ${c.keep_high} count`);
+    if (c.late) {
+      const late = c.late;
+      let text = `late: −${pctOf(late.penalty_per_day)}% per day`;
+      if (late.excuse_day) {
+        text += `, ${late.excuse_day} ${plural(late.excuse_day, 'day')} `
+          + 'excused in total';
+      }
+      part.push(text);
+    }
+    const share = c.weight_frac === null ? ''
+      : `${Math.round(c.weight_frac * 1000) / 10}%`;
+    return `<li><span class="sum-k">${escapeHtml(c.name)}</span>`
+      + `<span class="sum-w">${share}</span>`
+      + `<span class="sum-v">${escapeHtml(part.join(' · '))}</span></li>`;
+  };
+
+  return `<div class="waive-row block policy-sum">
+    <span class="field-k">the policy</span>
+    <ul class="sum-list">${form.cat_list.map(row).join('')}</ul>
+  </div>`;
+}
+
+/* Reserved for importing a student's own Gradescope page: pasted html in,
+ * { assignment name: points } out, into state.whatIf.  Not built until there
+ * is a real student page to parse; the #gs-import element is its place. */
+function importGradescopePage(html) {
+  return null;
 }
 
 /* ------------------------------------------------------------------ utils */
@@ -2994,4 +3306,20 @@ window.addEventListener('beforeunload', (e) => {
   e.returnValue = '';
 });
 
+/* the student link: copying it, the page it opens, and what it keeps */
+$('files').addEventListener('click', (e) => {
+  if (e.target.id === 'student-link') copyStudentLink(e.target);
+});
+
+$('stud-card').addEventListener('click', (e) => {
+  if (e.target.id === 'store-clear') clearStudentWork();
+});
+
+// a second link pasted into the same tab changes only the hash, which
+// reloads nothing by itself
+window.addEventListener('hashchange', () => {
+  if (studentLinkCode() !== null) location.reload();
+});
+
+markStudentLink();
 boot();
