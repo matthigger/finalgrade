@@ -470,7 +470,7 @@ def student_sheet(yaml_text):
 
 @_no_temp_path
 def what_if(csv_text, yaml_text, score_json='{}', day_json='{}',
-            name='scope.csv'):
+            name='scope.csv', point_json='{}'):
     """ the same export with a student's own scores typed into it
 
     How a student says what they got, and asks what it comes to.  The answer
@@ -489,6 +489,8 @@ def what_if(csv_text, yaml_text, score_json='{}', day_json='{}',
         score_json (str): json object of assignment name -> points earned
         day_json (str): json object of assignment name -> whole days late
         name (str): the source csv's filename
+        point_json (str): json object of assignment name -> max points, for
+            work the policy does not plan (import_gradescope's added)
 
     Returns:
         result (dict): ok, and the csv text to grade
@@ -496,6 +498,7 @@ def what_if(csv_text, yaml_text, score_json='{}', day_json='{}',
     try:
         score_dict = json.loads(score_json or '{}')
         day_dict = json.loads(day_json or '{}')
+        point_dict = json.loads(point_json or '{}')
     except ValueError as e:
         return dict(ok=False, error=f'could not read those scores: {e}')
 
@@ -505,7 +508,8 @@ def what_if(csv_text, yaml_text, score_json='{}', day_json='{}',
 
     try:
         text = student_mod.add_scores(csv_text, score_dict,
-                                      point_dict=policy.plan_dict,
+                                      point_dict={**point_dict,
+                                                  **policy.plan_dict},
                                       day_dict=day_dict)
     except FinalgradeError as e:
         return dict(ok=False, error=str(e))
@@ -517,8 +521,12 @@ def what_if(csv_text, yaml_text, score_json='{}', day_json='{}',
 def import_gradescope(yaml_text, pasted_html='', pasted_text='', now=None):
     """Fill a student's sheet in from their own Gradescope course page.
 
-    See finalgrade.gs_page for how the page is read. Only assignments the
-    policy plans are filled. A student sees only their own version of a
+    See finalgrade.gs_page for how the page is read. The assignments the
+    policy plans are filled, and so is graded work it does not plan (a
+    puzzle added after the policy was posted) when a category catches it
+    and nothing excludes it: that row joins the sheet out of the page's own
+    points, as a new column joins the instructor's export, and the policy
+    places it from there. A student sees only their own version of a
     version set, so a substitute source the policy leaves out (quiz3b) fills
     its target's box (quiz3a), and a page row matching a group's pattern
     fills its label's box, a version the policy never listed included; the
@@ -534,10 +542,11 @@ def import_gradescope(yaml_text, pasted_html='', pasted_text='', now=None):
             None for the current time
 
     Returns:
-        result (dict): {ok, error, n_policy, score_dict, day_dict, matched,
-            blank, zeroed, missing, merged, unmatched_page}, the fields
-            after n_policy as gs_page.match_policy returns them; n_policy
-            counts the sheet's boxes (_sheet_ass_list)
+        result (dict): {ok, error, n_policy, added, score_dict, day_dict,
+            matched, blank, zeroed, missing, merged, unmatched_page}, the
+            fields after added as gs_page.match_policy returns them;
+            n_policy counts the sheet's boxes (_sheet_ass_list) and the
+            added ones, and added maps each added name -> its max points
     """
     policy, error = _read_policy(yaml_text)
     if policy is None:
@@ -569,13 +578,28 @@ def import_gradescope(yaml_text, pasted_html='', pasted_text='', now=None):
         label = label_of(name)
         if label is not None and label != name and label in plan_dict:
             alias_dict[name] = label
-    res = gs_page.match_policy(row_list, plan_dict, policy.cat_late_dict,
-                               when, alias_dict=alias_dict)
-    if not res['matched']:
+
+    # only graded rows: a "No Submission" the policy never planned (a
+    # makeup nobody sat) would come in as a 0 against its category
+    added = {}
+    for row in row_list:
+        name = normalize(row.name)
+        if (name in plan_dict or name in alias_dict or name in added
+                or row.earned is None or not row.max_point):
+            continue
+        if any(cat in name for cat in policy.cat_weight_dict) and not any(
+                ex in name for ex in policy.remove_list):
+            added[name] = float(row.max_point)
+
+    res = gs_page.match_policy(row_list, {**plan_dict, **added},
+                               policy.cat_late_dict, when,
+                               alias_dict=alias_dict)
+    if not set(res['matched']) - set(added):
         return dict(ok=False, error=(
             'none of the assignments on that page are in this course\'s '
-            'policy -- is it the page for this course?'), **res)
-    return dict(ok=True, error=None, n_policy=len(box_list), **res)
+            'policy -- is it the page for this course?'), added={}, **res)
+    return dict(ok=True, error=None, n_policy=len(box_list) + len(added),
+                added=added, **res)
 
 
 def _safe_stem(text):

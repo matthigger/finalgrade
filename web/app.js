@@ -84,6 +84,9 @@ const state = {
   // read off a score: when a score was handed in is not something the score
   // says, and guessing would move a penalty the student never mentioned
   whatIfDay: {},
+  // max points of work a pasted page had and the policy does not plan (a
+  // puzzle added after the link was posted), so the sheet can hold it
+  whatIfPoints: {},
   // true when the gradebook is a sheet made from the policy rather than a
   // file anybody exported.  the page has no scores until they are typed, so
   // it must not read an empty sheet as a term of zeros
@@ -440,6 +443,7 @@ function useCsv(name, text, opt) {
   state.solo = info.n_student === 1 ? info.student_list[0].email : null;
   state.whatIf = {};
   state.whatIfDay = {};
+  state.whatIfPoints = {};
   state.gsLast = null;
   state.gsOpen = false;
   state.step = sheet ? 'input' : 'results';
@@ -656,7 +660,9 @@ function gradeSource() {
 
   const res = toJs(state.api.what_if(state.csv, state.yaml,
                                      JSON.stringify(state.whatIf),
-                                     JSON.stringify(state.whatIfDay)));
+                                     JSON.stringify(state.whatIfDay),
+                                     state.name || 'scope.csv',
+                                     JSON.stringify(state.whatIfPoints)));
   if (res.ok) {
     state.csvGraded = res.csv;
     return null;
@@ -3066,6 +3072,7 @@ function resumeStudentWork(text) {
 
   state.whatIf = numberDict(saved.whatIf);
   state.whatIfDay = numberDict(saved.whatIfDay);
+  state.whatIfPoints = numberDict(saved.points);
   state.gsLast = saved.gs && typeof saved.gs === 'object' ? saved.gs : null;
   if (typeof saved.yaml === 'string' && saved.yaml) setYaml(saved.yaml);
   // somebody who has been here before has nothing to paste first
@@ -3088,7 +3095,7 @@ function storeStudentWork() {
 
   state.stored = storeSet(state.studentKey, {
     whatIf: state.whatIf, whatIfDay: state.whatIfDay, yaml,
-    gs: state.gsLast, time: Date.now(),
+    points: state.whatIfPoints, gs: state.gsLast, time: Date.now(),
   });
   // kept is not at risk, so the exit guard has nothing to stop them over
   if (state.stored && yaml) markSaved(state.yaml);
@@ -3101,11 +3108,12 @@ function storeStudentWork() {
 function clearStudentWork() {
   state.cleared = {
     whatIf: state.whatIf, whatIfDay: state.whatIfDay, gsLast: state.gsLast,
-    yaml: state.yaml,
+    whatIfPoints: state.whatIfPoints, yaml: state.yaml,
   };
   storeDrop(state.studentKey);
   state.whatIf = {};
   state.whatIfDay = {};
+  state.whatIfPoints = {};
   state.gsLast = null;
   state.gsOpen = false;
   state.step = 'input';
@@ -3123,6 +3131,7 @@ function undoClearStudentWork() {
   state.cleared = null;
   state.whatIf = was.whatIf;
   state.whatIfDay = was.whatIfDay;
+  state.whatIfPoints = was.whatIfPoints;
   state.gsLast = was.gsLast;
   state.step = 'results';
   gsImportReset();
@@ -3272,6 +3281,7 @@ function importGradescopePage(html, text) {
                                                text || ''));
   const n = res.ok ? Object.keys(res.score_dict).length : 0;
   if (n) {
+    Object.assign(state.whatIfPoints, res.added || {});
     for (const [name, score] of Object.entries(res.score_dict)) {
       state.whatIf[name] = score;
       if (res.day_dict[name]) state.whatIfDay[name] = res.day_dict[name];
@@ -3280,6 +3290,7 @@ function importGradescopePage(html, text) {
     state.gsLast = {
       n, n_policy: res.n_policy, zeroed: res.zeroed || [],
       blank: res.blank || [], missing: res.missing || [],
+      added: Object.keys(res.added || {}),
       unmatched_page: res.unmatched_page || [],
       merged: Object.entries(res.merged || {})
         .map(([src, target]) => `${src} into ${target}`),
@@ -3314,6 +3325,7 @@ function gsListHtml(g) {
   return list(g.zeroed, 'zeroed (no submission, past due)')
     + list(g.blank, 'on your page with no score yet')
     + list(g.merged, "other versions, filled into their question's box")
+    + list(g.added, 'on your page, added to the policy\'s work')
     + list(g.missing, 'not on your page')
     + list(g.unmatched_page, 'on your page, not in this policy');
 }

@@ -74,7 +74,13 @@ def test_html_only():
     assert res['score_dict']['hw1_math'] == 23.0
     assert res['day_dict'] == {'hw7_math': 1, 'hw8_math': 1}
     assert res['zeroed'] == [] and res['blank'] == []
-    assert res['unmatched_page'] == MAKEUP_LIST
+    # makeup problems the policy never planned, but graded and caught by the
+    # exam category, join the sheet out of the page's points
+    assert res['added'] == {'exam_2makeup:problem3': 13.0,
+                            'exam_2makeup:problem6': 15.0}
+    assert res['n_policy'] == 29
+    assert res['unmatched_page'] == [
+        n for n in MAKEUP_LIST if n[-1] not in '36']
 
 
 def test_text_matches_html_but_dates(stem):
@@ -114,7 +120,8 @@ def test_sheet_grades_the_import(stem):
     sheet = web.student_sheet(YAML)
     res = web.import_gradescope(YAML, _html(stem), '', now=NOW)
     out = web.what_if(sheet['csv'], YAML, json.dumps(res['score_dict']),
-                      json.dumps(res['day_dict']))
+                      json.dumps(res['day_dict']),
+                      point_json=json.dumps(res['added']))
     assert out['ok'], out['error']
     graded = web.grade(out['csv'], YAML, 'you.csv')
     assert graded['ok'], graded['error']
@@ -359,3 +366,37 @@ def test_version_set_sheet_grades():
     assert cat['survey'] == 1
     # the best 2 puzzles: 8 and 7.5 of 10
     assert cat['puzzle'] == pytest.approx(.775)
+
+
+def test_a_posted_policy_takes_later_work():
+    """The posted policy, against the page as it will be at term's end:
+    quiz10 under its set's name, a retake beating its quiz, a puzzle named
+    after the policy was posted, one never handed in, and a row no category
+    catches."""
+    later = ('quiz10_q1\t\n18.0 / 20.0\n\t\nDec 08 at 9:00AM\n\n'
+             'quiz3r_q1_retake\t\n19.0 / 20.0\n\t\nDec 15 at 9:00AM\n\n'
+             'puzzle2_pond\t\n9.5 / 10.0\n\t\nDec 13 at 11:59PM\n\n'
+             'puzzle2_pain\t\nNo Submission\n\t\nDec 13 at 11:59PM\n\n'
+             'office_hours_poll\t\n1.0 / 1.0\n\t\nDec 01 at 11:59PM\n')
+    text = _text(VS_STEM) + '\n' + later
+    res = web.import_gradescope(VS_YAML, '', text, now=VS_NOW)
+    assert res['ok']
+
+    assert res['added'] == {'puzzle2_pond': 10.0}
+    assert res['n_policy'] == 33
+    assert res['score_dict']['quiz10_q1'] == 18.0
+    assert res['merged'] == {'quiz3r_q1_retake': 'quiz3_q1'}
+    assert res['score_dict']['quiz3_q1'] == 19.0
+    assert 'puzzle2pain' not in res['score_dict']
+    assert set(res['unmatched_page']) == {'puzzle2_pain', 'office_hours_poll'}
+
+    sheet = web.student_sheet(VS_YAML)
+    out = web.what_if(sheet['csv'], VS_YAML, json.dumps(res['score_dict']),
+                      json.dumps(res['day_dict']),
+                      point_json=json.dumps(res['added']))
+    assert out['ok'], out['error']
+    graded = web.grade(out['csv'], VS_YAML, 'you.csv', estimate=True)
+    assert graded['ok'], graded['error']
+    # the best 2 of 4 puzzles: 9.5 and 8 of 10
+    assert graded['student_list'][0]['cat_dict']['puzzle'] == \
+        pytest.approx(.875)

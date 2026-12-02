@@ -66,9 +66,19 @@ its box, even a version the policy never listed, as does a row for another
 version a substitute leaves out (quiz3b); with several, the best score wins,
 with its own days late.
 
+A link is posted once, but work keeps arriving after it: a puzzle named
+later, a retake. A graded row the policy does not plan still joins the
+sheet, out of the page's own points, when a category catches its name and
+nothing excludes it, the way a new column lands in the instructor's
+export. The policy then grades it like any other (a top-two rule picks
+from it, a version pattern merges it). An ungraded or "No Submission" row
+the policy does not plan stays out, so a makeup nobody sat is no 0. Name
+later work so the policy already places it: `puzzle2_pond` under a
+`puzzle` category, a retake `quiz3r_q1_<problem>` under `quiz3?_q1_*`.
+
 The bar's **details** lists what it zeroed, which other versions went
-into a question's box, what the policy has that the page did not, and what
-the page has that the policy does not. It works best on a laptop: copying a
+into a question's box, what it added, what the policy has that the page
+did not, and what the page has that the policy does not. It works best on a laptop: copying a
 whole page on a phone is awkward.
 
 ## Writing the file
