@@ -80,6 +80,22 @@ class MakeupRow:
 
 
 @dataclass
+class OverrideRow:
+    """One override name, and the assignments it imposed a score on.
+
+    Attributes:
+        who (str): an email, or 'everyone'
+        name (str): the name as the policy wrote it (normalized)
+        value (float): fraction of max points imposed
+        ass_list (list): assignments the name matched by substring
+    """
+    who: str
+    name: str
+    value: float
+    ass_list: list = field(default_factory=list)
+
+
+@dataclass
 class Report:
     """ a policy and a gradebook, as far as they can be checked together """
     f_grade: str = ''
@@ -99,6 +115,9 @@ class Report:
     weight_by_point: bool = False
     # assignments that look like a makeup counted as its own assignment
     makeup_list: list = field(default_factory=list)
+    # every override name, with what it matched: a substring hits more than
+    # it looks like it should (hw1 also catches hw10)
+    override_list: list = field(default_factory=list)
 
     @property
     def ok(self):
@@ -142,10 +161,12 @@ def build_report(policy, f_grade):
     n_student_0 = len(gradebook.df_perc)
 
     record = dict()
+    override_hit = dict()
     with warnings.catch_warnings(record=True) as warn_list:
         warnings.simplefilter('always')
         try:
-            policy.prepare(gradebook, record=record)
+            policy.prepare(gradebook, record=record,
+                           override_hit=override_hit)
         except FinalgradeError as e:
             report.error_list.append(str(e))
         finally:
@@ -187,6 +208,12 @@ def build_report(policy, f_grade):
             keep_high=policy.cat_keep_dict.get(cat),
             late=policy.cat_late_dict.get(cat),
             ass_list=cat_ass_dict[cat]))
+
+    for who, name_dict in override_hit.items():
+        for name, ass_list in name_dict.items():
+            report.override_list.append(OverrideRow(
+                who=who, name=name, value=policy.override_dict[who][name],
+                ass_list=list(ass_list)))
 
     _add_problem(report, policy, gradebook)
 
@@ -434,6 +461,14 @@ def render(report):
         line_list += text_table(
             ('category', 'weight', 'drop/keep', 'late', 'assignments'),
             row_list)
+
+    if report.override_list:
+        line_list.append('')
+        row_list = [(row.who, row.name, f'{row.value:.0%}',
+                     ', '.join(row.ass_list))
+                    for row in report.override_list]
+        line_list += text_table(
+            ('override for', 'name', 'score', 'assignments'), row_list)
 
     if report.warn_list or report.error_list or report.makeup_list:
         line_list.append('')

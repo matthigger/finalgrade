@@ -17,6 +17,9 @@ GRACE_DEFAULT = 60
 
 MINUTES_PER_DAY = 24 * 60
 
+# the override key meaning every graded student, rather than one of them
+EVERYONE = 'everyone'
+
 
 def minutes_to_days(minutes, grace_period_minutes=GRACE_DEFAULT):
     """ converts raw lateness in minutes to whole late days
@@ -429,6 +432,111 @@ class Gradebook:
                     log.setdefault(email, []).append(dict(
                         kind='waive',
                         text=f'{_ass} waived, so it is not counted{had}'))
+
+    def resolve_override(self, override_dict, extra_list=None):
+        """Resolve each override name to the assignments it matches.
+
+        Names match by substring, as assignments/exclude does, so one name
+        may cover every version of a quiz.  Refuses rather than guesses: a
+        name matching nothing, two names giving one assignment different
+        scores, or a score above 1 on anything but extra credit.
+
+        Args:
+            override_dict (dict): who -> {name: fraction of max points};
+                who is an email or EVERYONE
+            extra_list (list): extra credit names, which may pass 1
+
+        Returns:
+            hit_dict (dict): who -> {name: [assignments it matched]}
+            perc_dict (dict): who -> {assignment: fraction of max points}
+        """
+        import difflib
+
+        extra_set = match_set(self.ass_list, extra_list)
+        hit_dict, perc_dict = dict(), dict()
+        for who, score_dict in override_dict.items():
+            hit_dict[who], perc_dict[who] = dict(), dict()
+            for name, perc in score_dict.items():
+                ass_list = sorted(self.ass_list.match_iter(name))
+                if not ass_list:
+                    near_list = difflib.get_close_matches(
+                        name, self.ass_list, n=3, cutoff=.4)
+                    near = (f' (closest: {", ".join(near_list)})'
+                            if near_list else '')
+                    raise PolicyError(
+                        f'override for {who}: "{name}" matches no '
+                        f'assignment{near}')
+                hit_dict[who][name] = ass_list
+
+                for ass in ass_list:
+                    if perc > 1 and ass not in extra_set:
+                        hint = (f', did you mean {perc / 100:g}?'
+                                if perc <= 100 else '')
+                        raise PolicyError(
+                            f'override for {who}: {perc:g} on {ass} is '
+                            f'above 1, its full max points.  a score is a '
+                            f'fraction of the max points{hint} (only extra '
+                            f'credit may pass 1)')
+                    prior = perc_dict[who].get(ass)
+                    if prior is not None and prior != perc:
+                        raise PolicyError(
+                            f'override for {who} gives {ass} two scores, '
+                            f'{prior:g} and {perc:g}: more than one name '
+                            f'matches it')
+                    perc_dict[who][ass] = perc
+
+        return hit_dict, perc_dict
+
+    def override(self, override_dict, extra_list=None, log=None):
+        """Impose a score: submitted, on time, whatever was there.
+
+        EVERYONE entries go first, so a student's own entry for the same
+        assignment overwrites them.  A waiver applied later still wins.
+        Logged per student, but an EVERYONE entry only where it changed the
+        score: a class-wide rule restated on every row is noise.
+
+        Args:
+            override_dict (dict): who -> {name: fraction of max points}, see
+                resolve_override
+            extra_list (list): extra credit names, which may pass 1
+            log (dict): if given, email -> list of what happened
+
+        Returns:
+            hit_dict (dict): who -> {name: [assignments it matched]}
+        """
+        hit_dict, perc_dict = self.resolve_override(override_dict,
+                                                    extra_list)
+
+        for who in sorted(perc_dict, key=lambda w: w != EVERYONE):
+            if who == EVERYONE:
+                email_list = list(self.df_perc.index)
+            else:
+                email = self._resolve_email(who)
+                if email not in self.df_perc.index:
+                    # a typo is caught by Policy.check_email; this student
+                    # was pruned by email_list, so is not being graded
+                    logger.info(f'override skipped, student not being '
+                                f'graded: {who}')
+                    continue
+                email_list = [email]
+
+            for ass, perc in perc_dict[who].items():
+                for email in email_list:
+                    was = self.df_perc.at[email, ass]
+                    self.df_perc.at[email, ass] = perc
+                    self.df_late_minutes.at[email, ass] = 0
+                    if self.df_submit is not None:
+                        self.df_submit.at[email, ass] = True
+
+                    if log is None or (who == EVERYONE and was == perc):
+                        continue
+                    had = 'nothing' if pd.isna(was) else f'{was:.0%}'
+                    log.setdefault(email, []).append(dict(
+                        kind='override',
+                        text=f'{ass} set to {perc:.0%} by override (was '
+                             f'{had})'))
+
+        return hit_dict
 
     def add_planned(self, plan_dict):
         """ adds assignments nobody has been given yet

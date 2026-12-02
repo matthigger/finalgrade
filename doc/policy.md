@@ -180,6 +180,28 @@ waive:
 
 Waives assignments for individual students. The final grade is computed as if the work was never assigned: it charges no late days, and it is not counted among the assignments a late penalty is an average over, so a student waived from one of three HWs has each late day charged over the two that are left. By default nothing is waived.
 
+### Override a score
+
+```yaml
+override:
+  everyone:
+    survey: 1
+  student0@uni.edu:
+    quiz3: 0
+  student1@uni.edu:
+    hw3: .85
+```
+
+Imposes a score, whatever was earned or whether anything was handed in. The first entry gives every graded student full credit on every survey, the way a completion survey is meant to count. The second is an academic-integrity zero: every quiz3 assignment is 0 for `student0`. An overridden score counts as submitted, on time.
+
+- **A score is a fraction of the max points**: `0` is zero, `1` is full credit, `.85` is 85%. Anything outside 0–1 is refused rather than graded (write `.85`, not `85`), except on an extra-credit assignment, which may go above 1.
+- **Names match by substring**, like `exclude`, so `quiz3` catches `quiz3a_q1`, `quiz3b_q2` and every other version. That cuts both ways: `hw1` also catches `hw10`. `finalgrade check` lists exactly which assignments each override hit, and a name that matches nothing is an error naming the closest assignments.
+- **Override every version of a quiz.** Overrides are applied before `substitute`, which then takes the best of the versions: zero `quiz3a` alone and the student keeps their `quiz3b` score. A name that catches them all, like `quiz3` above, does this in one line.
+- **`everyone` is every graded student**, after `email_list` has pruned the roster. A student's own entry beats `everyone` on the same assignment, and `waive` beats both.
+- **Before the completion threshold**, so 100% for everyone on a survey is never dropped for low completion.
+
+Emails are matched by prefix and refused if they name nobody, like every other student setting. By default nothing is overridden.
+
 ### Waive late penalties
 
 ```yaml
@@ -236,7 +258,7 @@ By default every student in Gradescope is included.
 
 ### Email matching
 
-Everywhere an email appears in the policy — `waive`, `waive_late`, `excuse_day_offset`, and `email_list` — matching is done by the **prefix** (everything before `@`). This means `student@husky.neu.edu` in the policy will correctly match `student@northeastern.edu` in Gradescope. All comparisons are case-insensitive.
+Everywhere an email appears in the policy — `waive`, `waive_late`, `max`, `override`, `excuse_day_offset`, and `email_list` — matching is done by the **prefix** (everything before `@`). This means `student@husky.neu.edu` in the policy will correctly match `student@northeastern.edu` in Gradescope. All comparisons are case-insensitive.
 
 ## The copy a class may have
 
@@ -247,7 +269,7 @@ trying a score on work you have not graded yet.
 
 What crosses over is every course-wide setting on this page. What does not is
 every section keyed by a student -- `waive`, `waive_late`, `max`,
-`excuse_day_offset` -- because one file posted once can only hold what is
+`excuse_day_offset`, and every `override` entry but `everyone` -- because one file posted once can only hold what is
 true of everybody. Nor `note` (it moves no grade) or `email_list` (a roster).
 `exclude_complete_thresh` is resolved into the exclusions it actually came
 to, because a completion rate over a class of one is 100% or 0%.
@@ -283,7 +305,11 @@ reported as an error rather than quietly producing plausible-looking numbers:
 - a section given the wrong shape, such as `grade_thresh: 0.9` where a list of
   thresholds belongs. (`exclude` and `email_list` do accept a single line of
   comma-separated names, the same form `waive` takes)
-- an email in `waive`, `waive_late` or `excuse_day_offset` that matches no
+- an `override` name that matches no assignment, two override names giving
+  one assignment different scores, or an override score outside 0–1 on
+  anything but extra credit
+- an email in `waive`, `waive_late`, `max`, `override` or `excuse_day_offset`
+  that matches no
   student in the export — a typo there is an assignment silently *not* waived.
   The error names the closest matching students. An email that matches a
   student who is then dropped by `email_list` is fine, and says so quietly

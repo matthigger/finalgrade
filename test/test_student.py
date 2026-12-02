@@ -45,6 +45,9 @@ waive_late:
 max:
   alice@u.edu:
     hw3: hw2
+override:
+  alice@u.edu:
+    quiz1: 1
 note:
   carol@u.edu: extension agreed with the dean's office
   bob@u.edu: sat the makeup
@@ -337,7 +340,8 @@ class TestNobodyElse:
     def test_no_section_is_keyed_by_a_student(self, policy_full):
         data = yaml.load(student.policy_text(policy_full))
 
-        for key in ('waive', 'waive_late', 'max', 'note', 'email_list'):
+        for key in ('waive', 'waive_late', 'max', 'note', 'email_list',
+                    'override'):
             assert key not in data
         assert 'excuse_day_offset' not in \
             data['category']['late_penalty']['hw']
@@ -385,6 +389,10 @@ class TestEverySectionIsAccountedFor:
             if where == 'late_penalty':
                 # the one that lives inside a course-wide section
                 assert student.LATE_MINE == 'excuse_day_offset'
+                continue
+            if where == 'override':
+                # shared for everyone, its per-student entries dropped
+                assert key_dict[where] in student.SHARE_TUP
                 continue
             assert key_dict[where] in student.DROP_TUP, where
 

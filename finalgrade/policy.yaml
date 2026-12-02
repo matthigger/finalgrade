@@ -110,6 +110,17 @@ email_list: null
 # drop hw1, hw2, and hw3 for other.
 # when a student emails about a missed assignment, add a line here.
 
+# override:
+#   everyone:
+#     survey: 1
+#   student@uni.edu:
+#     quiz3: 0
+
+# what this does:
+# every student gets full credit (1) on every assignment matching "survey".
+# student gets 0 on every assignment matching "quiz3" (all its versions).
+# a score is a fraction of max points, 0 to 1; submitted and on time.
+
 # waive_late:
 #   student@uni.edu: hw4
 

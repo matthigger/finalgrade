@@ -31,7 +31,7 @@ import pandas as pd
 
 from .assign_list import AssignmentList, normalize
 from .errors import FinalgradeError, PolicyError
-from .gradebook import Gradebook
+from .gradebook import EVERYONE, Gradebook
 from .policy import YAML_KEY_DICT
 
 __all__ = ['policy_text', 'blank_csv', 'add_scores', 'roster_dict',
@@ -47,11 +47,13 @@ __all__ = ['policy_text', 'blank_csv', 'add_scores', 'roster_dict',
 # section keyed by student is not true of everybody even when it is about
 # the student reading it.
 #
-# SHARE_TUP    the same for everyone, so it says nothing about anyone
+# SHARE_TUP    the same for everyone, so it says nothing about anyone.
+#              override_dict is shared only in its EVERYONE entries; its
+#              per-student ones are dropped, like excuse_day_offset
 # DROP_TUP     never handed out, for the reason given at each below
 SHARE_TUP = ('cat_weight_dict', 'cat_drop_dict', 'cat_keep_dict',
              'cat_late_dict', 'remove_list', 'sub_dict', 'plan_dict',
-             'extra_list', 'grade_thresh')
+             'extra_list', 'grade_thresh', 'override_dict')
 DROP_TUP = (
     # every section keyed by a student.  a student who was told one of these
     # applies to them writes it in themselves -- the file says how -- which
@@ -307,6 +309,8 @@ def policy_text(policy, f_grade=None):
         value = getattr(policy, attr)
         if attr == 'cat_late_dict':
             value = _late_section(value)
+        if attr == 'override_dict':
+            value = {who: d for who, d in value.items() if who == EVERYONE}
         if not value:
             continue
         _put(data, YAML_KEY_DICT[attr], value)

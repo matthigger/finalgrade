@@ -226,7 +226,7 @@ def check_policy(csv_text, yaml_text, name='scope.csv'):
     if policy is None:
         return dict(ok=False, error_list=[error], warn_list=[],
                     ass_list=[], excluded_list=[], cat_list=[],
-                    makeup_list=[], text=error)
+                    makeup_list=[], override_list=[], text=error)
 
     with _Csv(csv_text, name) as f_csv:
         report = build_report(policy=policy, f_grade=f_csv)

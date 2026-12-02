@@ -84,10 +84,11 @@ what a section could not.
 
 **Kept, because it is the same for everyone:** category weights, drop lowest,
 keep highest, the late penalty rate, excused days and grace period, excluded
-assignments, substitutions, extra credit, letter cutoffs, and the term's work.
+assignments, substitutions, extra credit, `override` entries for `everyone`,
+letter cutoffs, and the term's work.
 
 **Left out, because it is keyed by a student:** `waive`, `waive_late`, `max`,
-and `excuse_day_offset`. Also `note` (your own words about why a grade was
+`excuse_day_offset`, and every other `override` entry. Also `note` (your own words about why a grade was
 adjusted; it moves no grade, so an estimate has no use for it) and
 `email_list` (a roster is a list of the class's email addresses).
 

@@ -7,7 +7,7 @@ from ruamel.yaml import YAML
 
 from .assign_list import normalize
 from .errors import PolicyError
-from .gradebook import Gradebook
+from .gradebook import EVERYONE, Gradebook
 
 F_POLICY_DEFAULT = (pathlib.Path(__file__).parent / 'policy.yaml').resolve()
 
@@ -38,6 +38,7 @@ YAML_KEY_DICT = {
     'extra_list': ('assignments', 'extra_credit'),
     'exclude_complete_thresh': ('assignments', 'exclude_complete_thresh'),
     'max_dict': ('max',),
+    'override_dict': ('override',),
     'waive_dict': ('waive',),
     'late_waive_dict': ('waive_late',),
     'grade_thresh': ('grade_thresh',),
@@ -148,7 +149,7 @@ SECTION_TYPE_DICT = {
     'cat_late_dict': dict, 'sub_dict': dict, 'waive_dict': dict,
     'late_waive_dict': dict, 'grade_thresh': dict, 'remove_list': list,
     'email_list': list, 'plan_dict': dict, 'max_dict': dict,
-    'extra_list': list, 'note_dict': dict,
+    'extra_list': list, 'note_dict': dict, 'override_dict': dict,
 }
 
 SECTION_SHAPE_DICT = {
@@ -171,6 +172,7 @@ class Policy:
     plan_dict: dict = field(default_factory=dict)
     extra_list: list = field(default_factory=list)
     max_dict: dict = field(default_factory=dict)
+    override_dict: dict = field(default_factory=dict)
     waive_dict: dict = field(default_factory=dict)
     email_list: list = field(default_factory=list)
     cat_late_dict: dict = field(default_factory=dict)
@@ -187,7 +189,8 @@ class Policy:
     # container so that every attribute has a predictable type
     EMPTY_DICT_TUP = ('cat_weight_dict', 'cat_drop_dict', 'cat_keep_dict',
                       'sub_dict', 'waive_dict', 'cat_late_dict',
-                      'late_waive_dict', 'plan_dict', 'max_dict', 'note_dict')
+                      'late_waive_dict', 'plan_dict', 'max_dict', 'note_dict',
+                      'override_dict')
     EMPTY_LIST_TUP = ('remove_list', 'email_list', 'extra_list')
 
     def __post_init__(self):
@@ -241,6 +244,39 @@ class Policy:
             return [normalize(a) for a in a_list if a]
         return [normalize(a) for a in str(a_list).split(',') if a.strip()]
 
+    def _parse_override(self, score_dict, who):
+        """Parse one override entry into {normalized name: fraction}.
+
+        Only what needs no gradebook is checked here: a score above 1 is
+        refused later, since extra credit may pass 1 and which assignments
+        are extra credit depends on the gradebook.
+
+        Args:
+            score_dict (dict | None): assignment name -> fraction of max
+                points, as written
+            who (str): the email or EVERYONE it is under, for messages
+
+        Returns:
+            perc_dict (dict): normalized name -> fraction
+        """
+        from warnings import warn
+        if score_dict is None:
+            warn(f'override: empty section for {who} (ignored)')
+            return dict()
+        if not isinstance(score_dict, dict):
+            raise PolicyError(
+                f'override/{who} must be a section of \'assignment: score\' '
+                f'lines indented below it, got {score_dict!r}')
+
+        perc_dict = dict()
+        for name, perc in score_dict.items():
+            if not self._is_number(perc) or perc < 0:
+                raise PolicyError(
+                    f'override for {who}: {name} must be a fraction of its '
+                    f'max points, 0 to 1 (1 is full credit), got {perc!r}')
+            perc_dict[normalize(str(name))] = float(perc)
+        return perc_dict
+
     def _normalize(self):
         """Normalizes category/assignment names and validates policy values."""
         from warnings import warn
@@ -279,6 +315,12 @@ class Policy:
         }
         # drop entries that ended up empty
         self.waive_dict = {k: v for k, v in self.waive_dict.items() if v}
+
+        self.override_dict = {
+            str(who).lower(): self._parse_override(score_dict, who)
+            for who, score_dict in self.override_dict.items()}
+        self.override_dict = {k: v for k, v in self.override_dict.items()
+                              if v}
 
         self.cat_late_dict = {normalize(c): l
                               for c, l in self.cat_late_dict.items()}
@@ -469,6 +511,9 @@ class Policy:
             yield email, 'waive_late'
         for email in self.max_dict:
             yield email, 'max'
+        for email in self.override_dict:
+            if email != EVERYONE:
+                yield email, 'override'
         for email in self.note_dict:
             # a note on an address nobody has is filed under nobody: it
             # never appears beside the student it explains
@@ -522,7 +567,7 @@ class Policy:
             'policy names a student who is not in the gradebook, so the '
             'entry would do nothing:\n' + '\n'.join(line_list))
 
-    def prepare(self, gradebook, record=None, log=None):
+    def prepare(self, gradebook, record=None, log=None, override_hit=None):
         """ everything that happens to a gradebook before it is averaged
 
         The step order is load bearing; each comment below states what breaks
@@ -533,6 +578,9 @@ class Policy:
             gradebook (Gradebook): modified in place
             record (dict): if given, filled with assignment -> why it is not
                 being graded, for every assignment dropped along the way
+            log (dict): if given, email -> list of what happened to them
+            override_hit (dict): if given, filled with who -> {name:
+                [assignments it matched]} for every override
 
         Returns:
             gradebook (Gradebook): the same object
@@ -558,6 +606,16 @@ class Policy:
         #    particular) sees only the students actually being graded
         if self.email_list:
             gradebook.prune_email(email_list=self.email_list)
+
+        # 1b. override before substitute, so that overriding every version
+        #     of a quiz holds once substitution takes their max.  before the
+        #     exclusions and the threshold too, so 100% for everyone on a
+        #     survey is never dropped for low completion
+        if self.override_dict:
+            hit_dict = gradebook.override(self.override_dict,
+                                          extra_list=self.extra_list, log=log)
+            if override_hit is not None:
+                override_hit.update(hit_dict)
 
         # 2. substitute before excluding, since the alternate assignments a
         #    substitution reads from are usually the ones excluded next
@@ -587,7 +645,8 @@ class Policy:
                             f'{self.exclude_complete_thresh:g}')
 
         # 5. waive last: waivers name assignments, so they must run after the
-        #    set of assignments has settled
+        #    set of assignments has settled.  after override, so a waiver
+        #    beats it
         if self.waive_dict:
             gradebook.waive(waive_dict=self.waive_dict, log=log)
 

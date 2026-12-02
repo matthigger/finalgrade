@@ -33,6 +33,8 @@ save.
   days — work that isn't in the grade can't be late.
 - **Waivers** — click a score to waive the assignment, click a late submission
   to forgive just the penalty. Computed as if the work was never assigned.
+- **Overrides** — impose a score: full credit for everyone on a completion
+  survey, or a zero for one student on every version of a quiz.
 - **Extra credit** — points that count towards what a student earned but not
   towards what was available.
 - **Makeups and retakes** — drag one score onto another to take the better of
