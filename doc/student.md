@@ -10,6 +10,12 @@ every student taken out of it and the term's work written into it. It is the
 same file for the whole class, so it goes on the course website and stays
 there.
 
+**Or post a link.** *copy student link*, beside `policy_PUBLIC.yaml` in your
+files, puts the same file into the link itself, compressed into the part after
+the `#` (which a browser never sends to any server). Opening it goes straight
+to a page holding only the student's score sheet: nothing to download, nothing
+to drop, and it works on a phone.
+
 Your own working file is `policy_PRIVATE.yaml`: it names students, so it is
 the one that must not be handed out. The names are the whole guard — you
 cannot post the wrong one by accident when the wrong one says PRIVATE.
@@ -125,7 +131,14 @@ this way is one the command line reads too.
 
 ## Keeping a term's worth of typing
 
-Nothing is kept between visits, so a student's page offers them one file:
+The page keeps what a student types (scores, days late, and any adjustments
+they added) in their own browser, filed under the posted policy it was typed
+against. Reopening the link, or dropping the same file again, brings it back;
+a new posted policy starts a new sheet. *clear my scores*, under the sheet,
+forgets it. Nothing is sent anywhere, and a browser that keeps nothing (a
+private window) says so.
+
+For another browser or device, the page also offers one file:
 **`you.csv`**, their scores. It is a gradebook of one student, so dropping it
 back in alongside the policy is read as their own grade and their typing comes
 back with it.
@@ -137,7 +150,7 @@ be read back in; uploading one by mistake gets a message saying which file was
 wanted.
 
 Their adjustments live in the policy rather than the sheet, so a student who
-added a waiver saves the `policy.yaml` too.
+moves to another browser and added a waiver saves the `policy.yaml` too.
 
 An **adjustments** block lists everything the estimate is assuming about them
 in particular. It is worth showing even when it is empty — an

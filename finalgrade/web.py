@@ -672,6 +672,7 @@ def _student_ass_list(gradebook, policy, email, row, day_dict,
             and ass in gradebook.df_submit.columns else True
 
         cat_hit = _cat_of(policy, ass)
+        late_cat = any(c in late_cat_set for c in cat_hit)
         minutes = gradebook.df_late_minutes.at[email, ass] \
             if ass in gradebook.df_late_minutes.columns else 0
 
@@ -681,8 +682,11 @@ def _student_ass_list(gradebook, policy, email, row, day_dict,
             # only where a penalty exists, and only on a score that is in
             # this student's grade, is lateness a thing that acts on it;
             # elsewhere it is trivia
-            late_counts=(any(c in late_cat_set for c in cat_hit)
-                         and ass in counted),
+            late_counts=late_cat and ass in counted,
+            # whether a penalty could act on it at all.  a student's sheet
+            # asks days late of every score in such a category, since a
+            # score dropped today may count after the next one is typed
+            late_cat=late_cat,
             late_minutes=0 if pd.isna(minutes) else int(minutes),
             perc=None if pd.isna(perc) else float(perc),
             submitted=submitted,

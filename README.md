@@ -54,7 +54,10 @@ save.
   Work left blank counts for nobody, so the sheet is useful in week six. Your
   own file is `policy_PRIVATE.yaml`, because it names students. A student you
   singled out sets their own waiver, days late or extra late days with the
-  same controls you use. See [doc/student.md](doc/student.md).
+  same controls you use. Or post it as a link instead: *copy student link*
+  carries the whole file in the link, opens straight onto the score sheet,
+  and the student's browser keeps what they type. See
+  [doc/student.md](doc/student.md).
 - **Inspect** — the distribution of any category or assignment, before and
   after your policy, where hovering a bar names the students in it. Not "what
   is the shape of the class" but "who is sitting just under the A− line?"
