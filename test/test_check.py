@@ -243,3 +243,93 @@ class TestCli:
 
         assert exc_info.value.code == 2
         assert not f_policy.exists()
+
+
+class TestMakeup:
+    """ an assignment a handful sat, counted as its own assignment, scores
+    everyone else a zero.  check names it and the assignment it is likely a
+    makeup of """
+
+    @staticmethod
+    def row(name, n_complete, n_student=100):
+        from finalgrade.check import AssignmentRow
+        return AssignmentRow(name=name, points=100., n_complete=n_complete,
+                             n_student=n_student)
+
+    def find(self, pair_list, **kwargs):
+        from finalgrade.check import find_makeup_list
+        return find_makeup_list([self.row(*pair) for pair in pair_list],
+                                **kwargs)
+
+    def test_makeup_finds_its_partner(self):
+        makeup_list = self.find([('exam1', 97), ('exam2a', 91),
+                                 ('exam2b', 5), ('hw1', 96)])
+
+        assert [(m.name, m.partner) for m in makeup_list] == [
+            ('exam2b', 'exam2a')]
+
+    def test_named_makeup_finds_its_partner(self):
+        makeup_list = self.find([('quiz1', 95), ('quiz1makeup', 3),
+                                 ('quiz2', 96)])
+
+        assert makeup_list[0].partner == 'quiz1'
+
+    def test_no_partner_beyond_the_leading_word(self):
+        """ hw10 shares 'hw' with hw1, not 'hw1': digits are one token """
+        makeup_list = self.find([('hw1', 95), ('hw2', 96), ('hw10', 4)])
+
+        assert [(m.name, m.partner) for m in makeup_list] == [('hw10', None)]
+
+    def test_nobody_submitted_is_not_flagged(self):
+        """ 0 of 100 is work not graded yet, not a makeup """
+        assert not self.find([('hw1', 95), ('hw2', 0)])
+
+    def test_siblings_not_near_full_is_not_flagged(self):
+        assert not self.find([('puzzle1', 30), ('puzzle2', 40),
+                              ('puzzle3', 5)])
+
+    def test_no_sibling_is_not_flagged(self):
+        assert not self.find([('hw1', 95), ('final', 5)])
+
+    def test_skip_set(self):
+        assert not self.find([('exam1', 97), ('exam2b', 5)],
+                             skip_set={'exam2b'})
+
+    def test_demo_gradebook_flags_exam2b(self):
+        from test_example import F_EXAMPLE
+        report = build_report(Policy(), str(F_EXAMPLE))
+
+        assert [(m.name, m.n_complete, m.partner)
+                for m in report.makeup_list] == [('exam2b', 5, 'exam2a')]
+
+    def test_substituted_source_is_not_flagged(self):
+        from test_example import F_EXAMPLE
+        policy = Policy(sub_dict={'exam2a': ['exam2b']})
+
+        assert not build_report(policy, str(F_EXAMPLE)).makeup_list
+
+    def test_extra_credit_is_not_flagged(self):
+        """ few doing the bonus is what a bonus is """
+        from test_example import F_EXAMPLE
+        policy = Policy(extra_list=['exam2b'])
+
+        assert not build_report(policy, str(F_EXAMPLE)).makeup_list
+
+    def test_keep_high_category_is_not_flagged(self):
+        """ pick any two: a puzzle few attempted is the expected case """
+        from test_example import F_EXAMPLE
+        policy = Policy(cat_weight_dict={'exam': 1, 'hw': 1, 'quiz': 1},
+                        cat_keep_dict={'exam': 2})
+
+        assert not build_report(policy, str(F_EXAMPLE)).makeup_list
+
+    def test_render_says_what_to_do(self):
+        from test_example import F_EXAMPLE
+        text = render(build_report(Policy(), str(F_EXAMPLE)))
+
+        assert ('exam2b: only 5 of 100 submitted, so the other 95 score 0 '
+                'on it. A makeup? Take the best of it and exam2a.') in text
+        assert 'assignments/substitute: exam2a: [exam2b]' in text
+
+    def test_small_standard_scope_is_quiet(self, f_scope_std):
+        assert not build_report(Policy(), str(f_scope_std)).makeup_list
