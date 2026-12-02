@@ -1,0 +1,122 @@
+Name	Status	
+ReleasedDue (EST)
+
+HW_survey (example/not graded)	
+Submitted
+	
+Aug 27 at 3:14PMSep 25 at 3:14PM
+
+hw1_survey	
+No Submission
+	
+Sep 18 at 8:14AMSep 29 at 11:59PM
+
+hw2_survey	
+Submitted
+	
+Sep 24 at 8:14AMOct 06 at 11:59PM
+
+hw3_survey	
+Submitted
+	
+Oct 01 at 8:14AMOct 13 at 11:59PM
+
+hw4_survey	
+Submitted
+	
+Oct 08 at 8:14AMOct 20 at 11:59PM
+
+hw5_survey	
+Submitted
+	
+Oct 15 at 8:14AMOct 27 at 11:59PM
+
+hw6_survey	
+Submitted
+	
+Oct 22 at 8:14AMNov 03 at 11:59PM
+
+hw7_survey	
+Submitted
+	
+Oct 29 at 8:14AMNov 10 at 11:59PM
+
+hw8_survey	
+Submitted
+	
+Nov 05 at 8:14AMNov 17 at 11:59PM
+
+hw9_survey	
+Submitted
+	
+Nov 12 at 8:14AMNov 24 at 11:59PM
+
+quiz1_q1	
+12.0 / 20.0
+	
+quiz1_q2	
+16.5 / 20.0
+	
+quiz2_q1	
+16.5 / 20.0
+	
+quiz2_q2	
+12.5 / 20.0
+	
+hw10_survey	
+No Submission
+	
+6 days, 9 hours left
+Nov 19 at 8:14AMDec 08 at 11:59PM
+
+quiz3_q1	
+13.5 / 20.0
+	
+quiz3_q2	
+13.5 / 20.0
+	
+quiz4_q1	
+12.5 / 20.0
+	
+quiz4_q2	
+17.5 / 20.0
+	
+quiz5_q1	
+15.5 / 20.0
+	
+quiz5_q2	
+18.0 / 20.0
+	
+quiz6_q1	
+17.5 / 20.0
+	
+quiz6_q2	
+17.0 / 20.0
+	
+quiz7_q1	
+12.0 / 20.0
+	
+quiz7_q2	
+13.5 / 20.0
+	
+puzzle1_earthquake	
+6.5 / 10.0
+	
+Nov 10 at 12:01AMNov 25 at 11:59PM
+
+puzzle1_ghost_circuit	
+7.5 / 10.0
+	
+Nov 10 at 12:01AMNov 25 at 11:59PM
+
+puzzle1_pizza_shop	
+8.0 / 10.0
+	
+Nov 10 at 12:01AMNov 25 at 11:59PM
+
+quiz8_q1	
+19.0 / 20.0
+	
+quiz8_q2	
+19.5 / 20.0
+	

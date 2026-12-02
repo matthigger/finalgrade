@@ -6,6 +6,10 @@ document.body.innerText as headless Chromium gives it -- what Ctrl+A, Ctrl+C
 puts on a clipboard as plain text. The saved pages carry no stylesheet, so
 the text was taken with Gradescope's hidden columns and screen-reader caption
 hidden, as its own css hides them.
+
+gs_dashboard_version_sets is a Fall 2026 page, read against that course's
+posted policy (policy_version_sets.yaml): a quiz version set shows under the
+set's name, and a survey handed in but not scored says Submitted.
 """
 import datetime
 import json
@@ -299,3 +303,59 @@ def test_a_merged_import_grades():
     graded = web.grade(out['csv'], VERSION_YAML, 'you.csv', estimate=True)
     assert graded['ok'], graded['error']
     assert graded['student_list'][0]['mean'] == pytest.approx(.7)
+
+
+# ------------------------------------------------- a page with version sets
+
+VS_STEM = 'gs_dashboard_version_sets'
+VS_YAML = (FIX / 'policy_version_sets.yaml').read_text()
+# after quiz8's scores were out, before quiz9's
+VS_NOW = '2026-12-02 12:00:00 -0500'
+
+
+def test_version_set_rows_fill_their_label():
+    """quiz8_q1 is the set's name, so it is the label's box: no merging."""
+    res = web.import_gradescope(VS_YAML, _html(VS_STEM), '', now=VS_NOW)
+    assert res['ok'] and res['n_policy'] == 32
+    assert len(res['matched']) == 30
+    assert res['score_dict']['quiz8_q1'] == 19.0
+    assert res['score_dict']['quiz1_q2'] == 16.5
+    assert res['merged'] == {} and res['unmatched_page'] == []
+
+    # not yet on a student's page
+    assert res['missing'] == ['quiz10_q1', 'quiz10_q2', 'quiz9_q1']
+    assert res['day_dict'] == {}
+
+
+def test_version_set_page_surveys():
+    """Submitted but unscored is blank; past due, not handed in, is 0."""
+    res = web.import_gradescope(VS_YAML, _html(VS_STEM), '', now=VS_NOW)
+    assert res['zeroed'] == ['hw1_survey']
+    assert res['score_dict']['hw1_survey'] == 0
+    assert 'hw2_survey' in res['blank'] and 'hw2_survey' not in \
+        res['score_dict']
+
+
+def test_version_set_text_matches_html_but_dates():
+    by_html = web.import_gradescope(VS_YAML, _html(VS_STEM), '', now=VS_NOW)
+    by_text = web.import_gradescope(VS_YAML, '', _text(VS_STEM), now=VS_NOW)
+    assert by_text['ok']
+    del by_html['score_dict']['hw1_survey']
+    assert by_text['score_dict'] == by_html['score_dict']
+    assert by_text['zeroed'] == [] and 'hw1_survey' in by_text['blank']
+
+
+def test_version_set_sheet_grades():
+    """The import grades, and the survey override still gives full credit:
+    the zeroed hw1_survey included."""
+    sheet = web.student_sheet(VS_YAML)
+    res = web.import_gradescope(VS_YAML, _html(VS_STEM), '', now=VS_NOW)
+    out = web.what_if(sheet['csv'], VS_YAML, json.dumps(res['score_dict']),
+                      json.dumps(res['day_dict']))
+    assert out['ok'], out['error']
+    graded = web.grade(out['csv'], VS_YAML, 'you.csv', estimate=True)
+    assert graded['ok'], graded['error']
+    cat = graded['student_list'][0]['cat_dict']
+    assert cat['survey'] == 1
+    # the best 2 puzzles: 8 and 7.5 of 10
+    assert cat['puzzle'] == pytest.approx(.775)
