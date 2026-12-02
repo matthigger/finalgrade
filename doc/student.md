@@ -13,14 +13,29 @@ adjustments (waivers, extra late days, notes) are left out. The policy rides
 in the part of the link after the `#`, which a browser never sends to any
 server.
 
-Opening it goes straight to a page holding only the student's score sheet:
-nothing to download, nothing to drop, and it works on a phone. Neither
-gradescope nor canvas gives a student an export of their own grades worth
-reading, so the scores come from the student (pasted from their Gradescope
-page, or typed), and the policy in the link is what says which scores there
-are. The page then shows what they come to: what was late and what it cost,
-which scores were dropped, how the categories combined, and the log of how
-the number was arrived at.
+Opening it goes straight to a page for the student alone: nothing to
+download, nothing to drop, and it works on a phone. Neither gradescope nor
+canvas gives a student an export of their own grades worth reading, so the
+scores come from the student, and the policy in the link is what says which
+scores there are.
+
+The page has two steps. First the input: a box to paste their Gradescope
+page into, or **Enter grades manually** for an empty sheet. Then the
+results, with the input folded to one line above them ("Filled in 25 of 27
+from your Gradescope page · details · paste again · clear my scores"). A
+student coming back to a sheet this browser kept lands on the results.
+
+The results are the grade, then one line per category: its mean, its share
+of the grade, and how many scores count. Opening a category lists its
+assignments, each with a score box (and days late, where lateness costs)
+and what became of it: counted, dropped: lowest, best 2 of what you
+entered: not counted, blank, not counted, waived, zeroed: no submission,
+past due. Under them is the arithmetic: points counted, the late penalty,
+the category mean and its weight. One last line adds the categories into
+the grade. A tick marks a score that counts, faint text one that does not,
+amber a day late; a legend above the categories says so. Until a score is
+entered there is no grade, only the empty sheet: an override such as a
+survey everyone gets 100% on is not an entry.
 
 Your own working file is `policy_PRIVATE.yaml`: it names students, so it is
 never handed out.
@@ -51,10 +66,10 @@ its box, even a version the policy never listed, as does a row for another
 version a substitute leaves out (quiz3b); with several, the best score wins,
 with its own days late.
 
-The page then lists what it zeroed, which other versions went into a
-question's box, what the policy has that the page did not, and what the
-page has that the policy does not. It works best on a laptop: copying a whole page on a phone is
-awkward.
+The bar's **details** lists what it zeroed, which other versions went
+into a question's box, what the policy has that the page did not, and what
+the page has that the policy does not. It works best on a laptop: copying a
+whole page on a phone is awkward.
 
 ## Writing the file
 
@@ -135,7 +150,8 @@ averages a student short of the number over zeros.
 
 It also means **leaving a missed assignment blank flatters the estimate**.
 Work nobody handed in is a zero in your run; on the sheet it has to be typed
-as one. The page says so where the scores are.
+as one (a paste does it for work past due). Each blank row says "blank, not
+counted", and the grade says which categories have nothing in them yet.
 
 ## The students you singled out
 
@@ -151,25 +167,29 @@ they say so**, and the tests pin that down too, so that nobody has to
 discover it. They were emailed about the waiver or the extra late days, so
 they know; the page gives them somewhere to put it.
 
-Their page has the same controls yours does, doing the same things:
+Their page puts the adjustments behind a small **I was given an
+adjustment…**, under the categories:
 
-- **click a score** to waive that assignment, and again to count it
-- **drag one score onto another** to take the best of both
-- **days late**, a box per assignment they have entered a score for
-- **forgive**, on one they were told was excused
+- **waive** an assignment, so it is not counted
+- **forgive the late penalty** on one they were told was excused
+- **counts as the better of** two, for a makeup
 - **extra late days** per category
 
-Each writes the same yaml section your own copy would, so a policy annotated
-this way is one the command line reads too.
+Days late are a box beside each score in a category with a late penalty.
+Each adjustment writes the same yaml section your own copy would, so a
+policy annotated this way is one the command line reads too. Clicking or
+dragging a score does nothing on their page, so a waiver is never made by
+accident.
 
 ## Keeping a term's worth of typing
 
 The page keeps what a student types (scores, days late, and any adjustments
 they added) in their own browser, filed under the posted policy it was typed
 against. Reopening the link, or dropping the same file again, brings it back;
-a new posted policy starts a new sheet. *clear my scores*, under the sheet,
-forgets it. Nothing is sent anywhere, and a browser that keeps nothing (a
-private window) says so.
+a new posted policy starts a new sheet. *clear my scores*, in the bar above
+the results, forgets it and goes back to the input step. Nothing is sent
+anywhere, and a browser that keeps nothing (a private window) says so, once,
+in the same bar.
 
 Students download nothing. A file of their scores would be one more thing to
 keep track of for no gain, since the browser already keeps them; on another
@@ -181,10 +201,9 @@ already on the screen in front of them, and it records no scores, so it cannot
 be read back in; uploading one by mistake gets a message saying which file was
 wanted.
 
-An **adjustments** block lists everything the estimate is assuming about them
-in particular. It is worth showing even when it is empty — an
-empty list is the fact that nothing special is being assumed, and a student
-who expected an entry in it has just learned something worth an email.
+A **your adjustments** block lists everything the estimate is assuming
+about them in particular, each with an × to take it back out. It is shown
+only when there is one.
 
 If they would rather edit the file by hand, the header of the posted policy
 shows the sections and how to write them.
@@ -203,8 +222,7 @@ grace period and excused days then act on it exactly as they would on a real
 submission — a category that forgives the first day still forgives it.
 
 Clicking a box selects what is in it, so typing replaces the score rather than
-appending to it; and a drag that starts inside a box is still a drag, because
-the middle of a chip is where anybody dragging it takes hold.
+appending to it.
 
 Work you have not set yet belongs in `assignments/planned` alongside the rest.
 Write the whole term's policy in one sitting and a student in week six can ask

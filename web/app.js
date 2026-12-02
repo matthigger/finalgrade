@@ -109,6 +109,16 @@ const state = {
   // whether the last write to that storage took: false where the browser
   // keeps nothing, so the page can say the file is the only copy
   stored: false,
+  // a sheet's two steps: 'input' (paste or start by hand) and 'results'
+  step: 'input',
+  // what the last gradescope paste did (import_gradescope's result), kept
+  // with the scores so a returning student's bar still says where they
+  // came from.  null when they were typed by hand
+  gsLast: null,
+  // whether the paste box is open again on the results step, and whether
+  // the bar's details are showing
+  gsOpen: false,
+  gsDetail: false,
 };
 
 /* how many versions undo keeps: an afternoon of clicking, and each one is a
@@ -430,6 +440,11 @@ function useCsv(name, text, opt) {
   state.solo = info.n_student === 1 ? info.student_list[0].email : null;
   state.whatIf = {};
   state.whatIfDay = {};
+  state.gsLast = null;
+  state.gsOpen = false;
+  state.step = sheet ? 'input' : 'results';
+  // a student's log is there to look up, not to read first
+  if (state.solo) state.fold = {};
   document.body.classList.toggle('solo', !!state.solo);
 
   // set both ways round: a class loaded after a student's sheet has to take
@@ -605,40 +620,11 @@ function refresh() {
   if (check()) runGrades();
   else clearGrades();
   if (error) $('messages').innerHTML += msgList([error], 'error');
-  if (state.solo) {
-    $('messages').innerHTML += msgList(emptyCatWarnList(), 'warn');
-  }
   drawFiles();
   drawExport();
   storeStudentWork();
   // the policy the preview was measured against has just changed
   if (!$('group-form').hidden) previewGroup();
-}
-
-/* A category nothing has been entered into weighs on nothing, so a grade that
- * looks finished is a grade over part of the course.  The instructor's page
- * warns when a category matches no assignment; this is the same hole seen
- * from the other side, where the assignments exist and the scores do not. */
-function emptyCatWarnList() {
-  const graded = soloGraded();
-  if (!graded) return [];
-
-  const scored = {};
-  for (const a of graded.ass_list || []) {
-    if (a.category && a.perc !== null && a.perc !== undefined) {
-      scored[a.category] = true;
-    }
-  }
-
-  // a sheet nobody has started is every category at once, which is not news
-  // to whoever just opened it.  the warning is for the category missed while
-  // filling the others in
-  if (!Object.keys(scored).length) return [];
-
-  return Object.keys(graded.cat_dict || {}).sort()
-    .filter((cat) => !scored[cat])
-    .map((cat) => `no scores entered for ${cat}, so it is not counted at `
-      + 'all — your grade so far is over the rest of the course');
 }
 
 /* the one student's graded row, when there is one */
@@ -1322,6 +1308,8 @@ function drawStudent(form) {
   const graded = ((state.grades || {}).student_list || [])
     .find((s) => s.email === stud.email);
 
+  if (state.solo) return drawSoloCard(form, stud, graded);
+
   $('stud-card').innerHTML = `
     <div class="stud-card">
       <div class="stud-head">
@@ -1336,14 +1324,11 @@ function drawStudent(form) {
           : '<span class="empty">no grade yet</span>'}
       </div>
       ${graded ? catRow(graded) : ''}
-      ${state.solo ? policySummary(form, graded) : ''}
-      ${graded ? scoreBlock(graded, stud) : ''}
+      ${graded ? scoreGrid(graded, stud) : ''}
       ${graded ? lateGrid(graded) : ''}
       ${excuseRow(form, stud)}
-      ${state.solo ? adjustBlock(form, stud) : ''}
-      ${state.solo ? '' : noteBox(form, stud)}
+      ${noteBox(form, stud)}
       ${graded ? auditLog(graded) : ''}
-      ${state.solo && graded ? threshRow(graded) : ''}
     </div>`;
 }
 
@@ -1368,12 +1353,6 @@ function catRow(graded) {
 
   const cat = Object.entries(graded.cat_dict).map(cell).join('');
   return cat ? `<div class="mini-row cat-means">${cat}</div>` : '';
-}
-
-/* The same scores, as a control for whoever is reading them: an instructor
- * waives one, a student supposes one. */
-function scoreBlock(graded, stud) {
-  return state.solo ? whatIfGrid(graded, stud) : scoreGrid(graded, stud);
 }
 
 /* Scores grouped by the categories the policy already defines, because
@@ -1404,90 +1383,350 @@ function scoreGrid(graded, stud) {
   </div>`;
 }
 
-/* Every score, as a box holding what it is -- so that a student can put
- * something else in it and watch the grade follow.  What has not been graded
- * yet is the row that matters: a whole term's policy is already written down,
- * so the arithmetic on "what do I need on the final" is sitting right here.
- *
- * A box left as it was is not an answer, and nothing is written into the file
- * for it.  Only what was typed is supposed. */
-function whatIfGrid(graded, stud) {
-  const block = scoreRows(graded, whatIfBox);
-  const n = Object.keys(state.whatIf).length
-    + Object.keys(state.whatIfDay).length;
+/* ------------------------------------------------- a student's own card
 
-  // the em dash is the placeholder in an empty box, so the sentence names
-  // what a reader is actually looking at
-  const clear = n
-    ? ` — <button type="button" class="link" id="whatif-clear">clear all ${
-      n} you have entered</button>`
-    : '';
+   One card for the reader whose grade it is: the grade (once there is
+   one), then a fold per category that lists its assignments, a score box
+   each, and what became of each score, then the arithmetic that turns
+   them into the category mean and its share of the grade.  The instructor's
+   card (above) is drawn separately. */
 
-  return `<div class="waive-row block">
-    <span class="field-k">your scores <span class="sub">Enter your scores to
-      compute your final grade. Scores marked as "—" are
-      ignored.${clear}</span></span>
-    <div class="grid">${block}${maxGroup(stud)}</div>
-    ${storeNote()}
-  </div>`;
+/* whether a sheet has any score in it yet: until it has, a grade would be
+ * the overrides alone (a survey everyone gets), which is no estimate */
+function hasEntered() {
+  return !state.sheet || Object.keys(state.whatIf).length > 0;
 }
 
-/* One score: the chip an instructor sees, with the value as a box.
- *
- * data-score is on it, so the click and the drag do here exactly what they do
- * on an instructor's copy -- waive this, or take the best of it and another.
- * A span rather than a label: a label would hand a click on the assignment
- * name to the input, and that click means "waive".
- *
- * The input is the only tab stop on it, because typing a term's worth of
- * scores is the frequent thing and a second stop per chip would double the
- * tabbing.  Waiving by keyboard is the gap that leaves; the file's own header
- * says how to write a waiver by hand. */
-function whatIfBox(a) {
-  const supposed = Object.prototype.hasOwnProperty.call(state.whatIf, a.name);
+function drawSoloCard(form, stud, graded) {
+  if (state.sheet && state.step === 'input') {
+    $('stud-card').innerHTML = '';
+    return;
+  }
+  const catList = form.cat_list || [];
+  const assList = (graded && graded.ass_list) || [];
 
-  // waived is the same fact for either reader, and the same chip: nothing to
-  // suppose about work that was never assigned, and clicking counts it again
-  if (a.waived) return scoreChip(a);
+  // categories in policy order, then anything no category catches
+  const byCat = new Map(catList.map((c) => [c.name, []]));
+  const loose = [];
+  for (const a of assList) {
+    if (a.category && byCat.has(a.category)) byCat.get(a.category).push(a);
+    else loose.push(a);
+  }
 
-  const points = a.points === null || a.points === undefined ? '' : a.points;
-  const earned = a.perc === null || a.perc === undefined || !a.submitted
-    ? '' : Math.round(a.perc * points * 100) / 100;
-  const value = supposed ? state.whatIf[a.name] : earned;
+  const fold = catList.map((c) => catFold(c, byCat.get(c.name), graded))
+    .join('') + (loose.length ? looseFold(loose) : '');
 
-  const said = a.planned ? 'not assigned yet — suppose a score'
-    : !a.submitted ? 'nothing handed in, so it counts as zero'
-      : 'what you were given';
-  // one box per version set: the student sat one version, and types its
-  // score here whichever it was
-  const also = (a.also || []).length
-    ? `one box for every version (${a.also.join(', ')}): type the score of `
-      + 'the version you sat. '
+  $('stud-card').innerHTML = `
+    <div class="stud-card solo-card">
+      ${soloHead(stud, graded, catList)}
+      ${graded ? legendHtml() : ''}
+      <div class="cat-folds">${fold}</div>
+      ${graded && hasEntered() ? gradeSum(graded, catList) : ''}
+      ${adjustBlock(form, stud)}
+      ${graded ? adjustForm(form, stud, graded) : ''}
+      ${graded && hasEntered() ? threshRow(graded) : ''}
+      ${graded ? auditLog(graded) : ''}
+    </div>`;
+}
+
+/* The grade, or the prompt for one; and which categories it leaves out,
+ * since a category with nothing in it weighs on nothing yet. */
+function soloHead(stud, graded, catList) {
+  if (!graded) {
+    return `<div class="stud-head">${studHeadName(stud)}
+      <span class="empty">no grade yet</span></div>`;
+  }
+  if (!hasEntered()) {
+    // the first estimate is not a move from the overrides-only number
+    delete state.meanSeen[stud.email];
+    return `<div class="stud-head solo-head">
+      <p class="solo-prompt">Enter a score below to see your
+        grade.</p></div>`;
+  }
+
+  const empty = catList.filter((c) => graded.cat_dict[c.name] == null)
+    .map((c) => c.name);
+  const note = empty.length
+    ? `<p class="hint solo-so-far">So far: nothing entered for ${
+      escapeHtml(empty.join(', '))}, so the grade is over the rest.</p>`
     : '';
-  const why = `${also}${said}. click to waive it, drag onto another to take `
-    + 'the best of both, or type a different score';
 
-  return `<span class="chip score whatif${supposed ? ' is-supposed' : ''}${
-    a.planned ? ' is-planned' : ''}${
-    !supposed && !a.submitted ? ' is-missing' : ''}"
-    data-score="${escapeHtml(a.name)}" title="${escapeHtml(why)}">
-    <span class="chip-k">${escapeHtml(a.name)}${(a.also || []).length
-    ? ' <span class="chip-also">any version</span>' : ''}</span>
-    <span class="chip-v"><input type="number" step="any" min="0"
-      data-whatif="${escapeHtml(a.name)}" value="${value}"
-      placeholder="—" aria-label="${escapeHtml(a.name)} score">
-      <span class="of">/ ${escapeHtml(String(points))}</span></span>
-  </span>`;
+  // drawForm draws the card once more before grading catches up with the
+  // last keystroke; a move measured from that is not one
+  const fresh = state.gradesCsv === gradedCsv();
+  return `<div class="stud-head solo-head">
+      ${studHeadName(stud)}
+      <span class="stud-grade">${fresh ? delta(stud, graded) : ''}${
+  pct(graded.mean)}
+        <span class="stud-letter">${escapeHtml(graded.letter)}</span>
+      </span>
+    </div>${note}`;
+}
+
+/* the one key to the marks used in the folds below */
+function legendHtml() {
+  return `<p class="legend" aria-hidden="true">
+    <span class="lg lg-in">counted</span>
+    <span class="lg lg-out">not counted</span>
+    <span class="lg lg-late">late</span>
+    <span class="lg-how">open a category to see how each score counts</span>
+  </p>`;
+}
+
+/* The category's rule in a phrase, as a student needs it to read the fold:
+ * what is dropped or kept, and what lateness costs. */
+function ruleText(c) {
+  const part = [];
+  if (c.drop_low) part.push(`lowest ${c.drop_low} dropped`);
+  if (c.keep_high) {
+    part.push(state.sheet ? `best ${c.keep_high} of what you enter count`
+      : `best ${c.keep_high} count`);
+  }
+  if (c.late) {
+    let text = `late: −${pctOf(c.late.penalty_per_day)}% a day`;
+    if (c.late.excuse_day) {
+      text += ` after ${c.late.excuse_day} free ${
+        plural(c.late.excuse_day, 'day')}`;
+    }
+    part.push(text);
+  }
+  return part.join(' · ');
+}
+
+function share(frac) {
+  return frac == null ? '' : `${Math.round(frac * 1000) / 10}%`;
+}
+
+/* One category: a summary line (its mean, its weight, how many scores
+ * count), opening onto its assignments and the arithmetic. */
+function catFold(c, list, graded) {
+  const mean = graded ? graded.cat_dict[c.name] : null;
+  const nIn = list.filter((a) => a.counted && !a.waived).length;
+  const nEntered = list.filter((a) => a.perc != null && !a.waived).length;
+  const rule = ruleText(c);
+  const bar = mean == null ? 0 : Math.max(0, Math.min(1, mean));
+
+  const count = !nEntered ? 'nothing entered'
+    : `${nIn} of ${list.length} counted`;
+
+  return `<details class="cat-fold" data-fold="cat:${escapeHtml(c.name)}"${
+    foldOpen(`cat:${c.name}`)}>
+    <summary>
+      <span class="cf-name">${escapeHtml(c.name)}</span>
+      <span class="cf-bar" aria-hidden="true"><span style="width:${
+        (bar * 100).toFixed(1)}%"></span></span>
+      <span class="cf-mean">${mean == null ? '–' : pct(mean)}</span>
+      <span class="cf-w">${share(c.weight_frac)} of grade</span>
+      <span class="cf-n">${count}</span>
+      ${rule ? `<span class="cf-rule">${escapeHtml(rule)}</span>` : ''}
+    </summary>
+    <ol class="ass-rows">${list.map((a, i) => assRow(a, c, i)).join('')}</ol>
+    ${graded ? catFoot(c, list, graded) : ''}
+  </details>`;
+}
+
+/* work no category catches: listed so it can be found, weighing nothing */
+function looseFold(list) {
+  return `<details class="cat-fold" data-fold="cat:"${foldOpen('cat:')}>
+    <summary><span class="cf-name">other</span>
+      <span class="cf-n">in no category, so not counted</span></summary>
+    <ol class="ass-rows">${list.map((a, i) => assRow(a, null, i)).join('')}
+    </ol>
+  </details>`;
+}
+
+/* What became of one score, and whether it is in the mean.
+ *
+ * Returns:
+ *   fate (object): {text, counted, late}; late is the days late charged,
+ *     0 when none */
+function fateOf(a, c) {
+  const zeroed = ((state.gsLast || {}).zeroed || []).includes(a.name)
+    && state.whatIf[a.name] === 0;
+
+  if (a.waived) return { text: 'waived', counted: false, late: 0 };
+  if (a.perc == null) {
+    return a.counted
+      ? { text: 'blank, counted as 0', counted: true, late: 0 }
+      : { text: 'blank, not counted', counted: false, late: 0 };
+  }
+  if (!c) return { text: 'in no category, not counted', counted: false };
+  if (!a.counted) {
+    const text = c.drop_low ? 'dropped: lowest'
+      : c.keep_high ? (state.sheet
+        ? `best ${c.keep_high} of what you entered: not counted`
+        : `not in the best ${c.keep_high}`)
+        : 'not counted';
+    return { text, counted: false, late: 0 };
+  }
+
+  const part = [zeroed ? 'zeroed: no submission, past due'
+    : !state.sheet && !a.submitted ? 'counted: no submission, so 0'
+      : a.override ? `counted: set to ${pct(a.perc)} for everyone`
+        : a.extra ? 'counted: extra credit' : 'counted'];
+  const late = a.late_cat && a.late_days && !a.late_waived ? a.late_days : 0;
+  if (late) part.push(`${late} ${plural(late, 'day')} late`);
+  if (a.late_cat && a.late_days && a.late_waived) {
+    part.push('late penalty forgiven');
+  }
+  return { text: part.join(', '), counted: true, late };
+}
+
+/* One assignment: its name, a box for its score (and its days late, where
+ * lateness costs), and what became of it.  --i staggers the reveal when a
+ * fold is opened. */
+function assRow(a, c, i) {
+  const fate = fateOf(a, c);
+  const points = a.points == null ? '' : a.points;
+
+  let box;
+  if (a.waived) {
+    box = '<span class="ar-box ar-none">—</span>';
+  } else {
+    const supposed = Object.hasOwn(state.whatIf, a.name);
+    const given = a.perc == null || (!state.sheet && !a.submitted) ? ''
+      : Math.round(a.perc * points * 100) / 100;
+    const value = supposed ? state.whatIf[a.name]
+      : state.sheet && !a.override ? '' : given;
+    box = `<span class="ar-box"><input type="number" step="any" min="0"
+      data-whatif="${escapeHtml(a.name)}" value="${value}" placeholder="—"
+      aria-label="${escapeHtml(a.name)} score"${
+      a.override && !supposed ? ' disabled' : ''}><span class="of">/ ${
+      escapeHtml(String(points))}</span></span>`;
+  }
+
+  // days late, where a penalty could act on it and there is a score
+  let late = '';
+  if (a.late_cat && !a.waived && a.perc != null) {
+    const entered = Object.hasOwn(state.whatIfDay, a.name);
+    const value = entered ? state.whatIfDay[a.name] : (a.late_days || '');
+    late = `<label class="ar-late">late <input type="number" step="1"
+      min="0" data-whatif-day="${escapeHtml(a.name)}" value="${value}"
+      placeholder="0" aria-label="${escapeHtml(a.name)} days late"> d</label>`;
+  }
+
+  const also = (a.also || []).length
+    ? ` <span class="chip-also" title="${escapeHtml(
+      `one box for every version (${a.also.join(', ')}): type the score of `
+      + 'the version you sat')}">any version</span>` : '';
+
+  return `<li class="ass-row ${fate.counted ? 'is-in' : 'is-out'}${
+    fate.late ? ' is-late' : ''}" style="--i:${i}">
+    <span class="ar-name">${escapeHtml(a.name)}${also}</span>
+    ${box}${late}
+    <span class="ar-fate">${escapeHtml(fate.text)}</span>
+  </li>`;
+}
+
+/* How the category's mean came out: points over the counted scores, the
+ * late penalty on top, and the share of the grade it carries.  Each line
+ * is shown only where it reproduces the mean python computed, so the page
+ * never prints arithmetic that disagrees with the grade. */
+function catFoot(c, list, graded) {
+  const mean = graded.cat_dict[c.name];
+  if (mean == null) {
+    return '<p class="cf-foot">Nothing counted yet, so this category is '
+      + 'left out of the grade.</p>';
+  }
+
+  const inList = list.filter((a) => a.counted && !a.waived);
+  let earned = 0;
+  let avail = 0;
+  for (const a of inList) {
+    earned += (a.perc || 0) * a.points;
+    if (!a.extra) avail += a.points;
+  }
+
+  const late = (graded.late_dict || {})[c.name];
+  const penalty = (late && late.penalty) || 0;
+  const line = [];
+  if (avail && Math.abs(earned / avail + penalty - Math.max(mean, 0)) < 5e-4
+      || avail && penalty && Math.abs(earned / avail + penalty) < 5e-4) {
+    line.push(`${fmtNum(earned)} of ${fmtNum(avail)} points counted = ${
+      pct(earned / avail)}`);
+  }
+  if (penalty) {
+    line.push(`late: ${late.days_used} ${plural(late.days_used, 'day')}, ${
+      late.days_excused} free, ${late.days_unexcused} charged = ${
+      pct(penalty)}`);
+  }
+  line.push(`<b>${escapeHtml(c.name)} = ${pct(mean)}</b>, worth ${
+    share(c.weight_frac)} of the grade`);
+
+  return `<p class="cf-foot">${line.join('<br>')}</p>`;
+}
+
+/* The categories into the grade, as one sum.  A category with nothing in
+ * it is left out and the rest scaled up to fill its share, which is what
+ * average() does; the line says so when it happens. */
+function gradeSum(graded, catList) {
+  const used = catList.filter((c) => graded.cat_dict[c.name] != null
+    && c.weight_frac != null);
+  if (!used.length || graded.mean == null) return '';
+
+  const wSum = used.reduce((t, c) => t + c.weight_frac, 0);
+  const total = used.reduce(
+    (t, c) => t + c.weight_frac * graded.cat_dict[c.name], 0);
+  if (Math.abs(total / wSum - graded.mean) > 5e-4) return '';
+
+  const term = used.map((c) => `${share(c.weight_frac)} × ${
+    pct(graded.cat_dict[c.name])}`).join(' + ');
+  const scale = wSum < 1 - 1e-9
+    ? ` = ${pct(total)} of the ${share(wSum)} entered, scaled to ${
+      pct(graded.mean)}`
+    : ` = ${pct(graded.mean)}`;
+
+  return `<p class="grade-sum"><span class="field-k">your grade</span>
+    ${escapeHtml(term + scale)}</p>`;
+}
+
+/* Where a student says what they were told about themselves: a waiver, a
+ * forgiven late penalty, a makeup that counts as the better of two, extra
+ * late days.  Each writes the section an instructor's copy would. */
+function adjustForm(form, stud, graded) {
+  const list = graded.ass_list || [];
+  const opt = (filter) => list.filter(filter).map((a) =>
+    `<option value="${escapeHtml(a.name)}">${escapeHtml(a.name)}</option>`)
+    .join('');
+  const pick = (attr, filter, label) => `<select ${attr}
+    aria-label="${escapeHtml(label)}"><option value="">${
+    escapeHtml(label)}…</option>${opt(filter)}</select>`;
+
+  const lateCat = form.cat_list.filter((c) => c.late);
+  const extraDays = lateCat.map((c) => {
+    const off = ((c.late || {}).excuse_day_offset || {})[stud.email] || 0;
+    return `<label class="f">extra late days, ${escapeHtml(c.name)}
+      <input type="number" data-excuse="${escapeHtml(c.name)}" step="1"
+        value="${off}"></label>`;
+  }).join('');
+
+  return `<details class="adjust-add" data-fold="adjust-add"${
+    foldOpen('adjust-add')}>
+    <summary>I was given an adjustment…</summary>
+    <p class="hint">Only what your instructor told you. It changes this
+      page, nothing else.</p>
+    <div class="adjust-form">
+      <label class="f">waive (not counted)
+        ${pick('data-adjust="waive"', (a) => !a.waived, 'assignment')}</label>
+      ${lateCat.length ? `<label class="f">forgive late penalty
+        ${pick('data-adjust="waive_late"',
+    (a) => a.late_cat && !a.late_waived, 'assignment')}</label>` : ''}
+      <span class="f adjust-max">counts as the better of
+        ${pick('id="max-to"', (a) => !a.waived, 'this')} and
+        ${pick('id="max-from"', (a) => !a.waived, 'that')}
+        <button type="button" class="small secondary"
+          id="max-add">add</button></span>
+      ${extraDays}
+    </div>
+  </details>`;
 }
 
 /* Everything this estimate is assuming about the reader in particular.
  *
  * The policy they were given is the class's, so it holds none of it -- and a
- * student who was emailed about a waiver has to say so here or read a number
- * that is not theirs.  Which makes this list the answer to "what is this
- * working from", and that is worth showing even when it is empty: an empty
- * list is the fact that nothing special is being assumed, and a student who
- * expected an entry in it has just learned something.
+ * student who was emailed about a waiver has to say so (adjustForm) or read a
+ * number that is not theirs.  Shown only when there is one: the add control
+ * stays below it either way.
  *
  * Everything here writes the same yaml sections an instructor's copy would,
  * so a policy annotated this way is one the command line reads too. */
@@ -1509,13 +1748,10 @@ function adjustBlock(form, stud) {
       + `${plural(Math.abs(c.days), 'day')}`)),
   ].join('');
 
+  if (!row) return '';
   return `<div class="waive-row block adjust">
-    <span class="field-k">adjustments</span>
-    <div class="grid">
-      <div class="chips">${row
-    || '<span class="empty">nothing — you are being graded by the class '
-      + 'policy exactly as written</span>'}</div>
-    </div>
+    <span class="field-k">your adjustments</span>
+    <div class="grid"><div class="chips">${row}</div></div>
   </div>`;
 }
 
@@ -1560,7 +1796,8 @@ function threshRow(graded) {
   const cell = (item) => `<span class="mini${
     item.letter === graded.letter ? ' is-mine' : ''}">
     <span class="mini-k">${escapeHtml(item.letter)}</span>
-    <span class="mini-v">${pct(item.perc)}</span></span>`;
+    <span class="mini-v">${pct(item.perc)}${
+  item.letter === graded.letter ? ' · yours' : ''}</span></span>`;
 
   return `<details class="audit" data-fold="thresh"${foldOpen('thresh')}>
     <summary>letter grades <span class="sub">what each one takes</span>
@@ -1652,11 +1889,8 @@ function lateGrid(graded) {
   // a student is asked about every score a penalty could act on, counted or
   // not: the one dropped today can count once the next score is typed
   const list = graded.ass_list.filter(
-    (a) => (state.solo ? a.late_cat : a.late_counts)
-      && (a.submitted || a.late_days));
+    (a) => a.late_counts && (a.submitted || a.late_days));
   if (!list.length) return '';
-
-  if (state.solo) return lateBoxGrid(graded, list);
 
   const late = graded.late_dict || {};
   const summary = Object.entries(late)
@@ -1676,81 +1910,6 @@ function lateGrid(graded) {
       <div class="chips">${list.map(lateChip).join('')}</div>
     </div>
   </div>`;
-}
-
-/* The same row, for the reader whose lateness it is.  An instructor reads
- * days late off the export; a student has to say, so each one is a box.
- *
- * Only work with a score in it appears, which is the filter lateGrid already
- * applies: there is nothing to be late on until something was handed in.
- * A score dropped from the grade keeps its box, marked as costing nothing. */
-function lateBoxGrid(graded, list) {
-  const late = graded.late_dict || {};
-  const summary = Object.entries(late)
-    .filter(([, v]) => v && (v.days_used || v.penalty))
-    .map(([name, v]) => `<span class="mini late-mini">
-      <span class="mini-k">${escapeHtml(name)}</span>
-      <span class="mini-v">${v.days_used} used · ${v.days_excused} excused${
-    v.days_unexcused ? ` · <b>${v.days_unexcused} over</b>` : ''}</span>
-      ${v.penalty ? `<span class="late-hit">${pct(v.penalty)}</span>` : ''}
-    </span>`).join('');
-
-  return `<div class="waive-row block">
-    <span class="field-k">days late <span class="sub">Be sure to put in late
-      days for accurate computation too</span></span>
-    <div class="grid">
-      ${summary ? `<div class="mini-row">${summary}</div>` : ''}
-      <div class="chips">${list.map(lateBox).join('')}</div>
-    </div>
-  </div>`;
-}
-
-function lateBox(a) {
-  // waiving an assignment nulls its lateness as well, so there is no longer
-  // a question here to answer
-  if (a.waived) {
-    return `<span class="chip late-c is-waived" title="${escapeHtml(
-      a.name)} is waived, so its lateness is not counted either">` +
-      `<span class="chip-k">${escapeHtml(a.name)}</span>` +
-      `<span class="chip-v">forgiven</span></span>`;
-  }
-
-  if (a.late_waived) {
-    return `<button type="button" class="chip late-c is-waived" data-late="${
-      escapeHtml(a.name)}" title="late penalty forgiven — click to count it ` +
-      `again"><span class="chip-k">${escapeHtml(a.name)}</span>` +
-      `<span class="chip-v">forgiven</span></button>`;
-  }
-
-  const entered = Object.prototype.hasOwnProperty.call(state.whatIfDay,
-                                                       a.name);
-  // falling back on the days already being charged, not on empty: a sheet
-  // saved and dropped back in carries its own lateness, and a box reading
-  // blank beside a penalty being applied would be the page contradicting
-  // itself
-  const value = entered ? state.whatIfDay[a.name] : (a.late_days || '');
-
-  // the forgive control only where there is a penalty to forgive: an
-  // assignment nobody has said was late has nothing to take off it
-  const forgive = a.late_days
-    ? `<button type="button" class="chip-forgive" data-late="${
-      escapeHtml(a.name)}" title="forgive the late penalty on ${escapeHtml(
-      a.name)} — for one you were told was excused">forgive</button>`
-    : '';
-
-  // a score dropped from the grade charges nothing, and says why
-  const idle = a.late_counts ? '' : ` title="${escapeHtml(a.name)} is not in `
-    + 'your grade right now, so its lateness costs nothing"';
-
-  return `<span class="chip late-c whatif${entered ? ' is-supposed' : ''}${
-    a.late_days ? ' is-late' : ''}${a.late_counts ? '' : ' is-uncounted'}"${
-    idle}>
-    <span class="chip-k">${escapeHtml(a.name)}</span>
-    <span class="chip-v"><input type="number" step="1" min="0"
-      data-whatif-day="${escapeHtml(a.name)}" value="${value}"
-      placeholder="0" aria-label="${escapeHtml(a.name)} days late">
-      <span class="of">d</span></span>${forgive}
-  </span>`;
 }
 
 function lateChip(a) {
@@ -1795,7 +1954,13 @@ function foldOpen(key) {
 
 document.addEventListener('toggle', (e) => {
   const key = e.target.getAttribute && e.target.getAttribute('data-fold');
-  if (key !== null && key !== undefined) state.fold[key] = e.target.open;
+  if (key === null || key === undefined) return;
+  // a category opened by hand lists its scores one after another; a redraw
+  // of one already open does not replay that
+  if (e.target.open && !state.fold[key] && key.startsWith('cat:')) {
+    e.target.classList.add('reveal');
+  }
+  state.fold[key] = e.target.open;
 }, true);
 
 /* Every step that moved this number, in order.  The question after a final
@@ -1911,7 +2076,8 @@ function delta(stud, graded) {
   }
 
   const move = (graded.mean - seen) * 100;
-  return `<span class="delta ${move > 0 ? 'up' : 'down'}">` +
+  return `<span class="delta ${move > 0 ? 'up' : 'down'}" title="change `
+    + 'from your last edit">' +
     `${move > 0 ? '▲' : '▼'} ${Math.abs(move).toFixed(1)}</span>`;
 }
 
@@ -1942,9 +2108,7 @@ function excuseRow(form, stud) {
   if (!late.length) return '';
 
   return `<div class="waive-row">
-    <span class="field-k">extra late days${state.solo
-    ? ' <span class="sub">Just for you, above and beyond the late days given '
-      + 'to all students</span>' : ''}</span>
+    <span class="field-k">extra late days</span>
     <div class="checks">${late.map((c) => {
       const off = ((c.late || {}).excuse_day_offset || {})[stud.email] || 0;
       return `<label class="f">${escapeHtml(c.name)}
@@ -2065,6 +2229,7 @@ function runGrades() {
   }
 
   state.grades = res;
+  state.gradesCsv = gradedCsv();
   // the check already showed whatever the report said, and the report exists
   // to say what grading would -- so the overlap is by design, and showing it
   // twice reads as two problems
@@ -2923,12 +3088,15 @@ function resumeStudentWork(text) {
   state.stored = storeWorks();
 
   const saved = storeGet(state.studentKey);
-  // nothing to restore, but the sheet should say whether it will be kept
+  // nothing to restore: the input step it already shows is the start
   if (!saved || typeof saved !== 'object') return drawStudent(state.form);
 
   state.whatIf = numberDict(saved.whatIf);
   state.whatIfDay = numberDict(saved.whatIfDay);
+  state.gsLast = saved.gs && typeof saved.gs === 'object' ? saved.gs : null;
   if (typeof saved.yaml === 'string' && saved.yaml) setYaml(saved.yaml);
+  // somebody who has been here before has nothing to paste first
+  state.step = 'results';
   refresh();
 }
 
@@ -2946,22 +3114,11 @@ function storeStudentWork() {
   }
 
   state.stored = storeSet(state.studentKey, {
-    whatIf: state.whatIf, whatIfDay: state.whatIfDay, yaml, time: Date.now(),
+    whatIf: state.whatIf, whatIfDay: state.whatIfDay, yaml,
+    gs: state.gsLast, time: Date.now(),
   });
   // kept is not at risk, so the exit guard has nothing to stop them over
   if (state.stored && yaml) markSaved(state.yaml);
-}
-
-/* where the typing is kept, under the boxes it is about */
-function storeNote() {
-  if (!state.studentKey) return '';
-  if (!state.stored) {
-    return '<p class="hint store-note">This browser is not keeping what you '
-      + 'type (a private window?), so it is gone once this tab closes.</p>';
-  }
-  return '<p class="hint store-note">What you type is kept in this browser '
-    + 'only, and comes back when you reopen this page. <button type="button" '
-    + 'class="link" id="store-clear">clear my scores</button></p>';
 }
 
 /* Forgets everything kept for this policy -- scores, days late, and any
@@ -2972,6 +3129,10 @@ function clearStudentWork() {
   storeDrop(state.studentKey);
   state.whatIf = {};
   state.whatIfDay = {};
+  state.gsLast = null;
+  state.gsOpen = false;
+  state.step = 'input';
+  gsImportReset();
   setYaml(state.studentBase);
   state.savedYaml = state.studentBase;
   refresh();
@@ -2987,81 +3148,81 @@ function studHeadName(stud) {
       : '');
 }
 
-/* What the posted policy does, in a line per category, so a student reads
- * the rules before typing scores into them.  From the same form the
- * instructor's controls are drawn from, plus the graded assignment list for
- * how many each category holds. */
-function policySummary(form, graded) {
-  if (!form.cat_list.length) return '';
-
-  const nDict = {};
-  for (const a of (graded && graded.ass_list) || []) {
-    if (a.category) nDict[a.category] = (nDict[a.category] || 0) + 1;
-  }
-
-  const row = (c) => {
-    const part = [];
-    const n = nDict[c.name] || 0;
-    part.push(`${n} ${plural(n, 'assignment')}`);
-    if (c.drop_low) part.push(`lowest ${c.drop_low} dropped`);
-    if (c.keep_high) {
-      // the sheet's estimate leaves out blanks here too (web.grade)
-      part.push(state.sheet
-        ? `best ${c.keep_high} of what you have entered`
-        : `best ${c.keep_high} count`);
-    }
-    if (c.late) {
-      const late = c.late;
-      let text = `late: −${pctOf(late.penalty_per_day)}% per day`;
-      if (late.excuse_day) {
-        text += `, ${late.excuse_day} ${plural(late.excuse_day, 'day')} `
-          + 'excused in total';
-      }
-      part.push(text);
-    }
-    const share = c.weight_frac === null ? ''
-      : `${Math.round(c.weight_frac * 1000) / 10}%`;
-    return `<li><span class="sum-k">${escapeHtml(c.name)}</span>`
-      + `<span class="sum-w">${share}</span>`
-      + `<span class="sum-v">${escapeHtml(part.join(' · '))}</span></li>`;
-  };
-
-  return `<div class="waive-row block policy-sum">
-    <span class="field-k">the policy</span>
-    <ul class="sum-list">${form.cat_list.map(row).join('')}</ul>
-  </div>`;
-}
-
 /* ---------------------------------------------------- gradescope import */
 
 /* A student's own course page on Gradescope, pasted or dropped as a saved
  * .html, fills their sheet in: scores into state.whatIf, days late into
  * state.whatIfDay.  Only assignments the page has a score for are written
  * over; everything else keeps what was typed.  The page is read by
- * finalgrade.gs_page. */
+ * finalgrade.gs_page.
+ *
+ * On a sheet this is the input step: the paste box and a way to skip it.
+ * Once there are results it folds to one line (gsBarHtml), with the box
+ * one click away. */
 function drawGsImport() {
   const el = $('gs-import');
   el.hidden = !state.solo || !state.yaml;
-  if (el.hidden || el.firstElementChild) return;
+  if (el.hidden) return;
 
-  el.innerHTML = `<div class="gs-box">
-    <p class="gs-lead"><strong>Fill this in from Gradescope:</strong> open
-      your course on Gradescope, press Ctrl+A then Ctrl+C (Cmd on a Mac),
-      then click here and paste.</p>
-    <textarea id="gs-paste" class="gs-paste" rows="2" spellcheck="false"
-      aria-label="paste your Gradescope page here"
-      placeholder="click here, then paste (Ctrl+V, or Cmd+V)"></textarea>
-    <p class="hint">Scores and days late both come from the page. Anything
-      not on it keeps what you typed. A saved copy of the page (.html) can
-      be dropped here too.</p>
-    <p class="hint gs-narrow">This works best on a laptop: copying a whole
-      page is hard on a phone.</p>
-    <details class="gs-what">
-      <summary>what should I copy?</summary>
-      ${gsMockHtml()}
-    </details>
-    <div id="gs-result" class="gs-result" aria-live="polite"></div>
-  </div>`;
+  const input = state.sheet && state.step === 'input';
+  if (!el.firstElementChild) {
+    el.innerHTML = `<div class="gs-box" id="gs-box">
+      <p class="gs-lead"><strong>Fill this in from Gradescope.</strong>
+        Open your course on Gradescope, press Ctrl+A then Ctrl+C (Cmd on a
+        Mac), then click below and paste.</p>
+      <textarea id="gs-paste" class="gs-paste" rows="2" spellcheck="false"
+        aria-label="paste your Gradescope page here"
+        placeholder="click here, then paste (Ctrl+V, or Cmd+V)"></textarea>
+      <p class="hint gs-narrow">Works best on a laptop: copying a whole page
+        is hard on a phone.</p>
+      <details class="gs-what">
+        <summary>what should I copy?</summary>
+        ${gsMockHtml()}
+      </details>
+      <div id="gs-result" class="gs-result" aria-live="polite"></div>
+      <p class="gs-or" id="gs-or">or <button type="button" class="secondary"
+        id="gs-manual">Enter grades manually</button></p>
+      <p class="gs-or" id="gs-back" hidden><button type="button"
+        class="link" id="gs-cancel">back to my results</button></p>
+    </div>
+    <div class="gs-bar" id="gs-bar"></div>`;
+  }
+
+  const open = input || state.gsOpen;
+  $('gs-box').hidden = !open;
+  $('gs-or').hidden = !input;
+  $('gs-back').hidden = input || !state.gsOpen;
+  $('gs-bar').hidden = input;
+  if (!input) $('gs-bar').innerHTML = gsBarHtml();
+  $('stud-card').hidden = input;
+}
+
+/* The input step, folded: where the scores came from, the paste's details
+ * out of the way, and the one place to start again.  Also the one place
+ * that says a private window keeps nothing. */
+function gsBarHtml() {
+  const g = state.gsLast;
+  const lists = g ? gsListHtml(g) : '';
+  const said = g
+    ? `Filled in ${g.n} of ${g.n_policy} from your Gradescope page`
+    : state.sheet ? 'Entering scores by hand' : `Scores from ${state.name}`;
+  const again = g ? 'paste again' : 'paste from Gradescope';
+  const typed = Object.keys(state.whatIf).length
+    || Object.keys(state.whatIfDay).length || state.yaml !== state.studentBase;
+  const clear = state.studentKey && typed
+    ? ' · <button type="button" class="link" id="store-clear">clear my '
+      + 'scores</button>' : '';
+  const keep = state.studentKey && !state.stored
+    ? '<p class="hint gs-keep">This browser keeps nothing (a private '
+      + 'window?), so your scores go when this tab closes.</p>' : '';
+
+  return `<p class="gs-bar-line">${escapeHtml(said)}${lists
+    ? ' · <button type="button" class="link" id="gs-details" '
+      + `aria-expanded="${state.gsDetail ? 'true' : 'false'}">details`
+      + '</button>' : ''} · <button type="button" class="link"
+      id="gs-again">${again}</button>${clear}</p>
+    ${lists && state.gsDetail ? `<div class="gs-detail">${lists}</div>` : ''}
+    ${keep}`;
 }
 
 /* A sketch of the page to copy, with made-up rows: the course's main page,
@@ -3105,7 +3266,9 @@ function onGsPaste(e) {
   importGradescopePage(data.getData('text/html'), data.getData('text/plain'));
 }
 
-/* Writes what the page says into the sheet and says what it did.
+/* Writes what the page says into the sheet and says what it did.  A paste
+ * that filled something in moves a sheet on to its results; one that
+ * filled nothing stays on the box, saying why.
  *
  * Args:
  *   html (string): the page as html, '' when there is none
@@ -3115,46 +3278,52 @@ function importGradescopePage(html, text) {
   if (!state.api || !state.solo || !state.yaml) return;
   const res = toJs(state.api.import_gradescope(state.yaml, html || '',
                                                text || ''));
-  if (res.ok) {
+  const n = res.ok ? Object.keys(res.score_dict).length : 0;
+  if (n) {
     for (const [name, score] of Object.entries(res.score_dict)) {
       state.whatIf[name] = score;
       if (res.day_dict[name]) state.whatIfDay[name] = res.day_dict[name];
       else delete state.whatIfDay[name];
     }
+    state.gsLast = {
+      n, n_policy: res.n_policy, zeroed: res.zeroed || [],
+      blank: res.blank || [], missing: res.missing || [],
+      unmatched_page: res.unmatched_page || [],
+      merged: Object.entries(res.merged || {})
+        .map(([src, target]) => `${src} into ${target}`),
+    };
+    state.step = 'results';
+    state.gsOpen = false;
+    state.gsDetail = false;
+    // a fresh paste is read from its summary lines: every fold shut
+    for (const key of Object.keys(state.fold)) {
+      if (key.startsWith('cat:')) delete state.fold[key];
+    }
+    gsImportReset();
     refresh();
+    return;
   }
   const el = $('gs-result');
-  if (el) el.innerHTML = gsResultHtml(res);
+  if (el) {
+    el.innerHTML = res.ok
+      ? '<p class="msg error">Nothing on that page matched an assignment '
+        + 'in this course. Was it the course page on Gradescope?</p>'
+      : `<p class="msg error">${escapeHtml(res.error)}</p>`;
+  }
 }
 
-function gsResultHtml(res) {
+/* what the last paste did, beyond the count: one fold per list */
+function gsListHtml(g) {
   const list = (items, said) => (items && items.length
     ? `<details class="gs-list"><summary>${escapeHtml(said)} <span
         class="sub">${items.length}</span></summary><p>${
       items.map(escapeHtml).join(', ')}</p></details>` : '');
 
-  const head = res.ok
-    ? (() => {
-      const n = Object.keys(res.score_dict).length;
-      const late = Object.keys(res.day_dict).length;
-      return `<p class="gs-done">Filled in ${n} of ${res.n_policy} ${
-        plural(res.n_policy, 'assignment')} from your Gradescope page.${
-        late ? ` ${late} ${late === 1 ? 'was' : 'were'} late, so ${
-          late === 1 ? 'its' : 'their'} days late are filled in too.` : ''
-      }</p>`;
-    })()
-    : `<p class="msg error">${escapeHtml(res.error)}</p>`;
-
-  return head
-    + list(res.zeroed, 'set to 0 (no submission, past due)')
-    + list(res.blank, 'on your page with no score yet (not graded, or '
-      + 'not due)')
-    + list(Object.entries(res.merged || {}).map(([src, target]) =>
-      `${src} into ${target}`), 'other versions, filled into their '
-      + "question's box")
-    + list(res.missing, 'not on your page')
-    + list(res.unmatched_page, 'on your page but not in this course\'s '
-      + 'policy');
+  return list(g.zeroed, 'zeroed (no submission, past due)')
+    + list(g.blank, 'on your page with no score yet')
+    + list(g.merged, "other versions, filled into their question's box")
+    + list(g.missing, 'not on your page')
+    + list(g.unmatched_page, 'on your page, not in this policy');
 }
 
 /* a saved copy of the page, dropped like any other file */
@@ -4075,10 +4244,12 @@ $('stud-card').addEventListener('click', (e) => {
   const stud = pickedStudent();
   if (!stud) return;
 
-  if (e.target.id === 'whatif-clear') {
-    state.whatIf = {};
-    state.whatIfDay = {};
-    return refresh();
+  // a makeup that counts as the better of two, said from the adjust form
+  if (e.target.id === 'max-add') {
+    const to = $('max-to').value;
+    const from = $('max-from').value;
+    if (to && from && to !== from) dropSubstitute(from, to);
+    return;
   }
 
   // an adjustment the reader is taking back out of their own copy
@@ -4296,8 +4467,28 @@ $('files').addEventListener('click', (e) => {
   if (e.target.id === 'student-link') copyStudentLink(e.target);
 });
 
-$('stud-card').addEventListener('click', (e) => {
-  if (e.target.id === 'store-clear') clearStudentWork();
+/* the input step's controls, open or folded into the bar */
+$('gs-import').addEventListener('click', (e) => {
+  const id = e.target.id;
+  if (id === 'store-clear') return clearStudentWork();
+  if (id === 'gs-manual') {
+    // straight to an empty sheet, every category open to type into
+    state.step = 'results';
+    for (const c of (state.form || {}).cat_list || []) {
+      state.fold[`cat:${c.name}`] = true;
+    }
+    return refresh();
+  }
+  if (id === 'gs-again' || id === 'gs-cancel') {
+    state.gsOpen = id === 'gs-again';
+    drawGsImport();
+    if (state.gsOpen) $('gs-paste').focus();
+    return;
+  }
+  if (id === 'gs-details') {
+    state.gsDetail = !state.gsDetail;
+    drawGsImport();
+  }
 });
 
 // a second link pasted into the same tab changes only the hash, which

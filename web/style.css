@@ -1378,53 +1378,6 @@ code {
 
 body.solo .instructor-only { display: none; }
 
-/* a score, as a box holding what it is.  the same chip as everywhere else,
-   with room for an answer in it */
-.chip.whatif {
-  padding-right: .45rem;
-  cursor: text;
-}
-
-.chip.whatif .chip-v {
-  display: inline-flex;
-  align-items: baseline;
-  gap: .15rem;
-  pointer-events: auto;
-}
-
-.chip.whatif input {
-  width: 3.2rem;
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  color: var(--ink);
-  background: none;
-  border: none;
-  border-bottom: 1px solid var(--line);
-  padding: 0 .1rem;
-}
-
-.chip.whatif input:focus {
-  outline: none;
-  border-bottom-color: var(--accent);
-}
-
-/* no spinners: fifteen pairs of arrows is a lot of furniture for a gesture
-   nobody performs -- a score is typed, not nudged one point at a time */
-.chip.whatif input::-webkit-outer-spin-button,
-.chip.whatif input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  appearance: none;
-  margin: 0;
-}
-
-.chip.whatif input {
-  -moz-appearance: textfield;
-  appearance: textfield;
-}
-
-.chip.whatif .of { color: var(--ink-faint); font-size: .75rem; }
-
 /* the box a version set shares: the target's, typed with whichever version
    was sat */
 .chip-also {
@@ -1432,45 +1385,6 @@ body.solo .instructor-only { display: none; }
   font-size: .7rem;
   color: var(--ink-faint);
   font-style: italic;
-}
-
-/* a score that is supposed rather than given.  it has to be obvious at a
-   glance which numbers on the page are real, because the page is about to
-   be quoted back at somebody */
-.chip.whatif.is-supposed {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  border-style: dashed;
-}
-
-.chip.whatif.is-supposed input { color: var(--accent); font-weight: 600; }
-
-.chip.whatif.is-planned { border-style: dashed; }
-.chip.whatif.is-planned input::placeholder { color: var(--ink-faint); }
-
-/* days late, which on a student's page is a box rather than a reading.  it
-   sits in the same kind of chip as a score so the two rows read alike */
-.chip.late-c.whatif input { width: 2.2rem; }
-
-/* forgiving a penalty is a different act from saying how late it was, so it
-   is its own target rather than the whole chip -- a student typing days into
-   a box that also forgave on a stray click would forgive by accident */
-.chip-forgive {
-  pointer-events: auto;
-  margin-left: .35rem;
-  font: inherit;
-  font-size: .7rem;
-  color: var(--ink-faint);
-  background: none;
-  border: none;
-  border-bottom: 1px dotted var(--line);
-  padding: 0;
-  cursor: pointer;
-}
-
-.chip-forgive:hover {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
 }
 
 /* where this student's own letter falls, among the cutoffs that placed it */
@@ -1539,46 +1453,200 @@ body.student-link header { padding: 1.2rem 0 .8rem; }
   padding: .15rem .35rem;
 }
 
-/* what the posted policy does, a line per category */
-.sum-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  font-size: .82rem;
-  flex: 1 1 20rem;
-}
+/* ------------------------------------------------- a student's own card
 
-/* three columns, so a long rule wraps under itself rather than under the
-   category name */
-.sum-list li {
-  display: grid;
-  grid-template-columns: 3.5rem 3.2rem minmax(0, 1fr);
-  gap: .5rem;
+   The grade, then one fold per category.  Three marks, said once in the
+   legend above the folds: a tick for a score in the mean, faint text for
+   one that is not (its reason beside it), amber for days late. */
+
+.solo-card { padding: .7rem .8rem; }
+
+.solo-head { align-items: baseline; min-height: 2rem; }
+.solo-head .stud-grade { font-size: 1.6rem; }
+.solo-head .stud-letter { font-size: 1rem; }
+.solo-prompt { margin: 0; color: var(--ink-soft); }
+.solo-so-far { margin: .1rem 0 0; text-align: right; }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .9rem;
+  margin: .6rem 0 .3rem;
+  font-size: .75rem;
+  color: var(--ink-faint);
+}
+.lg-in::before { content: "✓ "; color: var(--accent); font-weight: 700; }
+.lg-out { color: var(--ink-faint); }
+.lg-out::before { content: "– "; }
+.lg-late { color: var(--warn); }
+.lg-how { margin-left: auto; }
+
+.cat-folds { border-top: 1px solid var(--line); }
+
+details.cat-fold { border-bottom: 1px solid var(--line); }
+
+/* a category's line: name, its mean as a bar and a number, its share of
+   the grade, how many scores count; the rule underneath */
+details.cat-fold > summary {
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
+  gap: .15rem .7rem;
+  padding: .5rem 0;
+  margin: 0;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: .9rem;
+  font-weight: 400;
+  color: var(--ink);
+  list-style: none;
 }
-.sum-k { font-family: var(--mono); overflow-wrap: anywhere; }
-.sum-w { font-weight: 600; font-variant-numeric: tabular-nums; }
-.sum-v { color: var(--ink-soft); }
+details.cat-fold > summary::-webkit-details-marker { display: none; }
+details.cat-fold > summary::before {
+  content: "▸";
+  color: var(--ink-faint);
+  width: .7rem;
+  transition: transform .15s;
+}
+details.cat-fold[open] > summary::before { transform: rotate(90deg); }
 
-.store-note { flex-basis: 100%; margin-top: .3rem; }
+.cf-name { font-family: var(--mono); font-weight: 600; min-width: 5rem; }
+.cf-bar {
+  flex: 0 0 6rem;
+  height: .45rem;
+  align-self: center;
+  background: var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.cf-bar span { display: block; height: 100%; background: var(--accent); }
+.cf-mean { font-weight: 600; font-variant-numeric: tabular-nums;
+  min-width: 3.4rem; text-align: right; }
+.cf-w, .cf-n { font-size: .8rem; color: var(--ink-soft); }
+.cf-n::before { content: "· "; color: var(--ink-faint); }
+.cf-rule { flex-basis: 100%; padding-left: 1.4rem; font-size: .78rem;
+  color: var(--ink-faint); }
 
-/* a late box on a score that is dropped for now: still a question worth
-   answering, just not one costing anything yet */
-.chip.late-c.whatif.is-uncounted { opacity: .65; }
+/* one assignment: name, score box, days late, and what became of it */
+.ass-rows { list-style: none; margin: 0 0 .3rem; padding: 0 0 0 1.4rem; }
 
-/* a phone: the category name goes above its scores rather than beside them,
-   which gives the score boxes the width to sit two to a row instead of one */
+.ass-row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 13rem) auto 5.6rem minmax(0, 1fr);
+  gap: .1rem .7rem;
+  align-items: baseline;
+  padding: .12rem 0;
+  font-size: .84rem;
+}
+.ar-name { font-family: var(--mono); overflow-wrap: anywhere; }
+.ass-row .ar-late { grid-column: 3; }
+.ass-row .ar-fate { grid-column: 4; color: var(--ink-soft); }
+.ass-row.is-in .ar-fate::before { content: "✓ "; color: var(--accent);
+  font-weight: 700; }
+.ass-row.is-out .ar-name, .ass-row.is-out .ar-fate { color: var(--ink-faint); }
+.ass-row.is-out .ar-fate::before { content: "– "; }
+.ass-row.is-late .ar-fate { color: var(--warn); }
+
+.ar-box { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ar-box .of, .ar-late { color: var(--ink-faint); font-size: .78rem; }
+.ar-late { white-space: nowrap; }
+.ar-none { color: var(--ink-faint); }
+.ass-row input[type="number"] {
+  width: 4rem;
+  padding: .05rem .3rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.ass-row .ar-late input[type="number"] { width: 2.4rem; }
+.ass-row input::-webkit-outer-spin-button,
+.ass-row input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.ass-row input:disabled { background: transparent; border-color: transparent;
+  color: var(--ink-soft); opacity: 1; }
+
+/* opened by hand: the scores arrive one after another, then the sum */
+details.cat-fold.reveal .ass-row,
+details.cat-fold.reveal .cf-foot {
+  animation: row-in .22s ease-out both;
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+details.cat-fold.reveal .cf-foot { animation-delay: .3s; }
+@keyframes row-in {
+  from { opacity: 0; transform: translateY(-3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  details.cat-fold.reveal .ass-row,
+  details.cat-fold.reveal .cf-foot { animation: none; }
+}
+
+.cf-foot {
+  margin: .2rem 0 .6rem 1.4rem;
+  padding-top: .3rem;
+  border-top: 1px dashed var(--line);
+  font-size: .8rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.cf-foot b { color: var(--ink); }
+
+.grade-sum {
+  margin: .7rem 0 0;
+  font-size: .82rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.grade-sum .field-k { margin-right: .5rem; }
+
+/* a student's own additions, and the small way in to adding one */
+/* neutral here: amber on this card means late, and nothing else */
+.solo-card .chip.is-adjust { background: var(--panel);
+  border: 1px solid var(--line); }
+.solo-card .chip.is-adjust .chip-v { color: var(--ink); }
+/* which way the grade moved since the last edit: text, not a badge */
+.solo-head .delta { background: none; color: var(--ink-faint); }
+
+details.adjust-add { margin-top: .7rem; }
+details.adjust-add > summary {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: .8rem;
+  font-weight: 400;
+  color: var(--ink-faint);
+}
+.adjust-add .hint { margin: 0 0 .4rem; }
+.adjust-form { display: flex; flex-direction: column; gap: .4rem;
+  align-items: flex-start; }
+.adjust-form .f { flex-wrap: wrap; }
+.adjust-form select { max-width: 14rem; }
+
+/* the input step, folded to a line once there are results */
+.gs-or { margin: .7rem 0 0; }
+.gs-bar-line { margin: 0 0 .5rem; font-size: .85rem; color: var(--ink-soft); }
+.gs-detail { margin: -.2rem 0 .6rem; font-size: .84rem; }
+.gs-detail details > summary { text-transform: none; letter-spacing: 0;
+  font-size: .82rem; font-weight: 500; color: var(--accent); }
+.gs-keep { margin: -.3rem 0 .5rem; }
+
+/* a phone: each score's fate goes under its name, and the category line
+   keeps its name, mean and share on one row */
 @media (max-width: 600px) {
   body.solo .panel { padding: .9rem .7rem; }
-  body.solo .stud-card { padding: .5rem; }
-  body.solo .grid-group { display: block; }
-  body.solo .grid-k { display: block; margin-bottom: .2rem; }
-  /* a long name and its "any version" wrap inside the box, not off the
-     page */
-  body.solo .chip.whatif { max-width: 100%; }
-  body.solo .chip.whatif .chip-k { min-width: 0; overflow-wrap: anywhere; }
-  body.solo .chip.whatif .chip-v { flex-shrink: 0; white-space: nowrap; }
-  body.solo .chip-also { display: block; }
+  .solo-card { padding: .5rem; }
+  .cf-bar { flex-basis: 3.5rem; }
+  .cf-name { min-width: 0; }
+  .lg-how { margin-left: 0; flex-basis: 100%; }
+  .ass-rows { padding-left: .4rem; }
+  .ass-row { grid-template-columns: minmax(0, 1fr) auto 5.2rem; }
+  .ass-row .ar-fate { grid-column: 1 / -1; padding-left: .6rem;
+    margin-bottom: .2rem; }
+  .cf-foot { margin-left: .4rem; }
+  .cf-rule { padding-left: 1.2rem; }
+  .cf-n { flex-basis: 100%; padding-left: 1.2rem; }
+  .cf-n::before { content: none; }
 }
 
 /* ---- the class-wide menu on an assignment name ---- */
