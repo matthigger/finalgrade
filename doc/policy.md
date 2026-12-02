@@ -166,11 +166,65 @@ assignments:
     - quiz1_v3
 ```
 
-Replaces each student's `quiz1` score with the maximum percentage among `quiz1`, `quiz1_v2`, and `quiz1_v3`. Useful when you have multiple Gradescope assignments for different versions of the same quiz — each needs its own rubric, but you want a single score for grading. Be sure to also exclude the alternates so they don't double-count. By default nothing is substituted.
+Replaces each student's `quiz1` score with the maximum percentage among `quiz1`, `quiz1_v2`, and `quiz1_v3`. Useful when you have multiple Gradescope assignments for different versions of the same quiz — each needs its own rubric, but you want a single score for grading. Be sure to also exclude the alternates so they don't double-count. By default nothing is substituted.  For versions of one question, `assignments/versions` (below) says the same in one line, with no exclude to keep in step.
 
 In the browser, dragging one assignment name onto another (or picking "take the better of…" from its menu) writes both halves at once: the substitution, and the alternate under `exclude`. Undoing it takes out both, though an `exclude` fragment that also leaves out other assignments is kept.
 
 Unlike `exclude` (which matches by substring), the names under `substitute` must match a whole assignment name — an unmatched name is reported as an error rather than silently ignored.
+
+### Versions of one question
+
+```yaml
+assignments:
+  versions:
+    quiz1_q1: quiz1?_q1_*
+    quiz1_q2: quiz1?_q2_*
+    exam2: [exam2a, exam2b]
+```
+
+Grades every assignment the pattern matches as one assignment, named by the
+label on the left: `quiz1_q1` is each student's best percentage across
+`quiz1a_q1_bayes_bark_01`, `quiz1b_q1_bayes_bark_02` and any other version.
+Its lateness and whether it was submitted come from the version that won
+(a tie goes to one handed in, then to the least late). The versions are gone
+from then on: the label is the assignment in the output columns, the
+weights, a student's sheet, and category matching, so `keep_high`, the
+completion threshold and extra credit all see one assignment per question.
+
+- **Patterns are shell-style wildcards, not regex**
+  ([fnmatch](https://docs.python.org/3/library/fnmatch.html)): `*` any run
+  of characters, `?` exactly one, `[abc]` one of a, b, c, `[!abc]` any other.
+  A value may also be a list of patterns or exact names; with no wildcard it
+  names one assignment exactly. Matching ignores case and spaces like
+  everything else here.
+- **The whole name must match**, unlike `exclude` and `override`, which match
+  fragments: `quiz1?_q1_*` takes `quiz1a_q1_x` but not `xquiz1a_q1_x`.
+- **A wildcard right after a digit may not stand for a digit.** `quiz1*_q1*`
+  would also take in `quiz10a_q1_...`, so it is refused, naming what it
+  caught; write `quiz1?_q1_*` (one version letter), or `[!0-9]*`.
+- **Quote a pattern starting with `*`, `?` or `[`**: yaml reads `*` as an
+  alias and `[` as a list. `quiz1_q1: "*_q1_*"`.
+- **A version named outright stands for its group** in `waive`,
+  `waive_late`, `max`, `override` and `extra_credit`, and `finalgrade check`
+  lists each one. Two exceptions: in `exclude` a version is a warning and
+  leaves nothing out (exclude the label to leave out the question), and in
+  `substitute` it is an error. A substitute targeting the label is fine,
+  for a final exam retake.
+- **Before `override`**, so `quiz3: 0` zeroes `quiz3_q1` and `quiz3_q2`.
+- **Planned first.** A label under `assignments/planned` may stand before
+  any of its versions are uploaded; once they are, the group replaces it.
+
+Refused rather than guessed: a pattern matching nothing whose label is not
+planned, a version two groups claim, a version under `substitute`, a label
+that is already an assignment outside its own matches, versions worth
+different points, and an `override` or `extra_credit` fragment that matches
+only versions (it names the labels to use). A group of one version is a
+warning.
+
+In the browser, "group versions…" on an assignment's menu (or the button
+below the table) takes a label and a pattern and shows what it matches, and
+anything that would be refused, before writing it. "count its versions
+separately" takes it back out.
 
 ### Waive assignments
 
@@ -198,7 +252,7 @@ Imposes a score, whatever was earned or whether anything was handed in. The firs
 
 - **A score is a fraction of the max points**: `0` is zero, `1` is full credit, `.85` is 85%. Anything outside 0–1 is refused rather than graded (write `.85`, not `85`), except on an extra-credit assignment, which may go above 1.
 - **Names match by substring**, like `exclude`, so `quiz3` catches `quiz3a_q1`, `quiz3b_q2` and every other version. That cuts both ways: `hw1` also catches `hw10`. `finalgrade check` lists exactly which assignments each override hit, and a name that matches nothing is an error naming the closest assignments.
-- **Override every version of a quiz.** Overrides are applied before `substitute`, which then takes the best of the versions: zero `quiz3a` alone and the student keeps their `quiz3b` score. A name that catches them all, like `quiz3` above, does this in one line.
+- **Override every version of a quiz.** Overrides are applied after `versions` combines a question's versions and before `substitute`, which then takes the best of the versions: zero `quiz3a` alone and the student keeps their `quiz3b` score. A name that catches them all, like `quiz3` above, does this in one line, and so does a version group's label.
 - **`everyone` is every graded student**, after `email_list` has pruned the roster. A student's own entry beats `everyone` on the same assignment, and `waive` beats both.
 - **Before the completion threshold**, so 100% for everyone on a survey is never dropped for low completion.
 
@@ -300,6 +354,11 @@ reported as an error rather than quietly producing plausible-looking numbers:
 - `grade_thresh` outside 0–1 (writing `93: A` instead of `.93: A` used to give
   every student the lowest grade), or with no entry reaching 0
 - a `substitute` naming an assignment that doesn't exist
+- a `versions` entry that matches nothing (for a label not planned), lets a
+  wildcard after a digit stand for a digit, claims a version another group
+  has, or combines versions worth different points; a version under
+  `substitute`; an `override` or `extra_credit` fragment matching only
+  versions
 - the same student email appearing on two rows of the Gradescope export
 - a setting nothing reads, because it is misspelled or in the wrong place —
   `late_penalty123` is not a late penalty applied wrongly, it is one not
@@ -321,6 +380,8 @@ These are also handled quietly but visibly, with a warning:
 
 - an assignment worth 0 points is excluded from grading (it can only produce
   meaningless percentages)
+- a `versions` group of one version, and an `exclude` naming only versions
+  (it leaves nothing out: exclude the label instead)
 - an email in `email_list` that matches no student (an enrolled student who
   never submitted anything is ordinary)
 - an assignment that falls into no weighted category, or into more than one

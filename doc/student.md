@@ -44,10 +44,12 @@ grace period applied. "No Submission" after the (late) due date is a 0;
 before it, and anything not graded yet, stays blank. Only what the page has
 a score for is written over, so a score supposed for ungraded work stays.
 
-A version set is one box on the sheet, the substitute target's (quiz3a,
-marked "any version"), since a student sat one version. A row for another
-version the policy leaves out (quiz3b) fills that box; with several, the
-best score wins, with its own days late.
+A version set is one box on the sheet, marked "any version", since a
+student sat one version: a group's label (`assignments/versions`), or the
+substitute target (quiz3a). A page row matching the group's pattern fills
+its box, even a version the policy never listed, as does a row for another
+version a substitute leaves out (quiz3b); with several, the best score wins,
+with its own days late.
 
 The page then lists what it zeroed, which other versions went into a
 question's box, what the policy has that the page did not, and what the
@@ -88,8 +90,10 @@ what a section could not.
 
 **Kept, because it is the same for everyone:** category weights, drop lowest,
 keep highest, the late penalty rate, excused days and grace period, excluded
-assignments, substitutions, extra credit, `override` entries for `everyone`,
-letter cutoffs, and the term's work.
+assignments, substitutions, version groups, extra credit, `override` entries
+for `everyone`, letter cutoffs, and the term's work. A version group's
+versions are written in as its label, so the copy lists questions, not
+versions.
 
 **Left out, because it is keyed by a student:** `waive`, `waive_late`, `max`,
 `excuse_day_offset`, and every other `override` entry. Also `note` (your own words about why a grade was
