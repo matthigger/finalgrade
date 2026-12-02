@@ -17,6 +17,7 @@ import io
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
+from .assign_list import normalize
 from .errors import PolicyError
 
 # round trip: the default mode, spelled out because it is the whole point
@@ -366,10 +367,10 @@ def set_complete_thresh(data, thresh):
 
 
 def set_substitute(data, target, ass_list):
-    """ sets which assignments may stand in for target (empty removes it)
+    """Set which assignments may stand in for target (empty removes it).
 
-    The alternates almost always want excluding too, or they count twice --
-    but that is the caller's call to make and to show, not a silent edit.
+    The alternates are left as they are; merge also leaves them out, which
+    is almost always what a substitution means.
     """
     section = _section(data, 'assignments', 'substitute')
     if ass_list:
@@ -377,6 +378,57 @@ def set_substitute(data, target, ass_list):
     else:
         section.pop(target, None)
     _clear_if_empty(data, 'assignments', 'substitute')
+
+
+def _name_list(val):
+    """Read a yaml list, or a comma separated string, as a list of names."""
+    if val is None:
+        return []
+    if isinstance(val, str):
+        return [s.strip() for s in val.split(',') if s.strip()]
+    return [str(s).strip() for s in val if str(s).strip()]
+
+
+def merge(data, target, source):
+    """Let target take the better of itself and source, and leave source out.
+
+    One step for what a substitution almost always means: source still
+    counts through target, and leaving it out stops it counting a second
+    time under its own weight.  An exclusion already naming source (or a
+    fragment of it, the way assignments/exclude matches) is kept as is.
+
+    Args:
+        data (CommentedMap): policy document, edited in place
+        target (str): assignment that keeps its name and weight
+        source (str): assignment whose score target may take instead
+    """
+    section = (data.get('assignments') or {}).get('substitute') or {}
+    cur = _name_list(section.get(target))
+    set_substitute(data, target, list(dict.fromkeys([*cur, source])))
+
+    excl_list = _name_list(data['assignments'].get('exclude'))
+    if not any(normalize(e) in normalize(source) for e in excl_list):
+        set_exclude(data, [*excl_list, source])
+
+
+def unmerge(data, target):
+    """Undo merge: drop target's substitution and count its sources again.
+
+    Only exclusions naming a source exactly are removed; a fragment that
+    also leaves out other assignments is not this merge's to take back.
+
+    Args:
+        data (CommentedMap): policy document, edited in place
+        target (str): assignment whose substitution is removed
+    """
+    section = (data.get('assignments') or {}).get('substitute') or {}
+    src_set = {normalize(s) for s in _name_list(section.get(target))}
+    set_substitute(data, target, [])
+
+    excl_list = _name_list(data['assignments'].get('exclude'))
+    keep_list = [e for e in excl_list if normalize(e) not in src_set]
+    if len(keep_list) != len(excl_list):
+        set_exclude(data, keep_list)
 
 
 # ------------------------------------------------------- letters and roster
@@ -424,6 +476,8 @@ ACTION_DICT = {
     'set_note': set_note,
     'set_complete_thresh': set_complete_thresh,
     'set_substitute': set_substitute,
+    'merge': merge,
+    'unmerge': unmerge,
     'set_planned': set_planned,
     'set_max': set_max,
     'set_grade_thresh': set_grade_thresh,

@@ -100,7 +100,7 @@ assignments:
     - quiz1_v2
 ```
 
-Excludes any assignment whose name contains the given string (case/space-insensitive). By default nothing is excluded.
+Excludes any assignment whose name contains the given string (case/space-insensitive). By default nothing is excluded. In the browser this is "leave out for everyone" on an assignment's menu; `waive` is the same thing for one student.
 
 ### Extra credit
 
@@ -165,6 +165,8 @@ assignments:
 ```
 
 Replaces each student's `quiz1` score with the maximum percentage among `quiz1`, `quiz1_v2`, and `quiz1_v3`. Useful when you have multiple Gradescope assignments for different versions of the same quiz — each needs its own rubric, but you want a single score for grading. Be sure to also exclude the alternates so they don't double-count. By default nothing is substituted.
+
+In the browser, dragging one assignment name onto another (or picking "take the better of…" from its menu) writes both halves at once: the substitution, and the alternate under `exclude`. Undoing it takes out both, though an `exclude` fragment that also leaves out other assignments is kept.
 
 Unlike `exclude` (which matches by substring), the names under `substitute` must match a whole assignment name — an unmatched name is reported as an error rather than silently ignored.
 
