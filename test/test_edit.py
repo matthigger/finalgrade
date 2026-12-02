@@ -95,7 +95,25 @@ class TestCategory:
         for cat in ('hw', 'exam', 'quiz'):
             out = edit.apply(out, 'add_category', dict(cat=cat))
 
-        assert cfg(out).cat_weight_dict == {'hw': 33, 'exam': 33, 'quiz': 33}
+        assert cfg(out).cat_weight_dict == {'hw': 34, 'exam': 33, 'quiz': 33}
+
+    def test_add_keeps_proportions_and_sums_to_100(self):
+        """ the new category takes an even share, the rest scale down """
+        out = edit.apply('category:\n  weight:\n    hw: 60\n    exam: 40\n',
+                         'add_category', dict(cat='quiz'))
+
+        assert cfg(out).cat_weight_dict == {'hw': 40, 'exam': 27, 'quiz': 33}
+
+    def test_add_to_all_zero_splits_evenly(self):
+        out = edit.apply('category:\n  weight:\n    hw: 0\n',
+                         'add_category', dict(cat='quiz'))
+
+        assert cfg(out).cat_weight_dict == {'hw': 50, 'quiz': 50}
+
+    def test_split_100(self):
+        assert edit.split_100([1, 1, 1]) == [34, 33, 33]
+        assert sum(edit.split_100([1] * 7)) == 100
+        assert edit.split_100([3, 1]) == [75, 25]
 
     def test_add_is_idempotent(self):
         out = edit.apply('', 'add_category', dict(cat='hw'))

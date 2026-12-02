@@ -153,19 +153,61 @@ def _num(x):
 # ------------------------------------------------------------- categories
 
 
+def split_100(weight_list):
+    """Round weights to whole numbers summing to 100, keeping proportions.
+
+    Largest-remainder rounding, so [1, 1, 1] becomes [34, 33, 33] rather than
+    [33, 33, 33]: a weight table that sums to 99 reads as a typo.
+
+    Args:
+        weight_list (list): non-negative numbers, at least one positive
+
+    Returns:
+        int_list (list): ints, same length and order, summing to 100
+    """
+    total = sum(weight_list)
+    exact_list = [100 * w / total for w in weight_list]
+    int_list = [int(x) for x in exact_list]
+    # rounded so float noise cannot break a tie: ties go to the earlier key
+    by_rest = sorted(range(len(exact_list)),
+                     key=lambda i: round(int_list[i] - exact_list[i], 9))
+    for idx in by_rest[:100 - sum(int_list)]:
+        int_list[idx] += 1
+    return int_list
+
+
 def add_category(data, cat, rebalance=True):
-    """ adds a weighted category, sharing the weight evenly with the rest """
+    """Add a weighted category, rescaling all weights to sum to 100.
+
+    The new category takes an even share (1 / number of categories); the
+    others keep their proportions to each other in what is left.  A weight
+    that is not a number yet (half typed) is left alone.  With rebalance
+    False the new category gets weight 1 and nothing else moves.
+    """
     weight_dict = _section(data, 'category', 'weight')
     if cat in weight_dict:
         return
 
     _put(weight_dict, cat, 0)
-    if rebalance:
-        share = _num(round(100 / len(weight_dict)))
-        for key in weight_dict:
-            weight_dict[key] = share
-    else:
+    if not rebalance:
         weight_dict[cat] = 1
+        return
+
+    num_list = [key for key, w in weight_dict.items() if key != cat
+                and isinstance(w, (int, float)) and not isinstance(w, bool)
+                and w >= 0]
+    old_list = [weight_dict[key] for key in num_list]
+    if sum(old_list) > 0:
+        # the even share first, then the others in proportion to what they
+        # had: 50/50 plus one more is 34/33/33, 60/40 plus one is 40/27/33
+        share = 100 / len(weight_dict)
+        weight_list = [w * (100 - share) / sum(old_list)
+                       for w in old_list] + [share]
+    else:
+        weight_list = [1] * (len(num_list) + 1)
+
+    for key, w in zip(num_list + [cat], split_100(weight_list)):
+        weight_dict[key] = w
 
 
 def _pop_from(data, key_tup, cat):

@@ -24,7 +24,7 @@ category:
 
 A category is a subset of assignments. The example above gives homework 50% and exams 50% of the final grade. Weights need not sum to 100 — they're normalized automatically — but at least one must be positive, and each category must match at least one assignment.
 
-**How assignments map to categories:** each Gradescope assignment name is matched to categories by substring (case/space-insensitive). An assignment named "HW 3" lands in the `hw` category, "Exam - Midterm" lands in `exam`. Every assignment should match exactly one category. By default no categories are created and every assignment is weighted by its Gradescope point value.
+**How assignments map to categories:** each Gradescope assignment name is matched to categories by substring (case/space-insensitive). An assignment named "HW 3" lands in the `hw` category, "Exam - Midterm" lands in `exam`. Every assignment should match exactly one category. By default no categories are created and every assignment is weighted by its Gradescope point value. A policy seeded on the command line suggests a split commented out; the browser seeds the same split live, weighted evenly to sum to 100, and marks each category "guess" until its weight is edited. Adding a category from the page gives it an even share and scales the others to keep summing to 100.
 
 ### Drop lowest
 
@@ -297,3 +297,9 @@ These are also handled quietly but visibly, with a warning:
 - a `keep_high` larger than the number of assignments in its category, which
   leaves nothing to make the number up with, so every one of them counts
 - a `drop_low` or `keep_high` of 0, which reads as a rule and grades as none
+- an assignment fewer than 20% submitted while the median of its siblings
+  (same leading word) is at least 80%: a makeup counted on its own scores
+  everyone who sat the main version a zero. When a near-full sibling shares
+  more of its name (`exam2a` for `exam2b`), the warning names it and the
+  browser offers to take the best of the two. Extra credit, `keep_high`
+  categories and assignments already under `substitute` are not flagged

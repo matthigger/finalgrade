@@ -458,6 +458,7 @@ function useCsv(name, text, opt) {
     setYaml('');
     clearHistory();
     state.seedYaml = null;
+    state.seedCat = null;
     state.savedYaml = null;
     state.notice = null;
   } else {
@@ -471,12 +472,27 @@ function useCsv(name, text, opt) {
 
 /* A policy that knows this course's assignments, and the one document the
  * page is allowed to write without being asked.  Recorded as the seed so the
- * exit guard can tell it apart from work: nobody has lost anything yet. */
+ * exit guard can tell it apart from work: nobody has lost anything yet.
+ *
+ * Its categories are guesses, weighted evenly, and grade from the start:
+ * by-points weighting is a guess too, just an unlabeled one.  The guessed
+ * weights are remembered so each card says "guess" until it is edited. */
 function seedPolicy() {
-  setYaml(state.api.seed_policy(state.csv, state.name));
+  setYaml(state.api.seed_policy(state.csv, state.name, true));
   state.seedYaml = state.yaml;
   state.savedYaml = null;
   state.notice = null;
+  const form = toJs(state.api.form_state(state.yaml));
+  state.seedCat = {};
+  for (const c of (form.ok ? form.cat_list : [])) {
+    state.seedCat[c.name] = c.weight;
+  }
+}
+
+/* a category still exactly as seedPolicy guessed it */
+function isGuess(c) {
+  return !!state.seedCat && Object.hasOwn(state.seedCat, c.name)
+    && state.seedCat[c.name] === c.weight;
 }
 
 function useYaml(name, text) {
@@ -494,6 +510,7 @@ function useYaml(name, text) {
   // in this order, so undo puts back the name the old policy was saved as
   setYaml(text);
   state.policyName = name;
+  state.seedCat = null;
   // it came from a file, so that file is what unsaved is measured against
   state.savedYaml = text;
   state.notice = null;
@@ -516,6 +533,7 @@ function useStudentYaml(name, text) {
   clearHistory();
   state.savedYaml = text;
   state.seedYaml = null;
+  state.seedCat = null;
   return useCsv(SHEET_NAME, res.csv, { sheet: true, nAss: res.n_ass });
 }
 
@@ -674,8 +692,24 @@ function check() {
   // left is about the file, the roster or the letters, and has nowhere else
   // to go
   $('messages').innerHTML = noticeHtml() +
-    msgList(rep.error_list, 'error') + msgList(rep.warn_list, 'warn');
+    msgList(rep.error_list, 'error') + msgList(rep.warn_list, 'warn') +
+    makeupHtml(rep.makeup_list);
   return rep.ok;
+}
+
+/* An assignment only a few sat, counted on its own, scores everyone else a
+ * zero.  Said where it cannot be missed, with the fix one click away when
+ * check found the assignment it most likely stands in for. */
+function makeupHtml(list) {
+  if (state.solo) return '';
+  return (list || []).map((m) =>
+    `<div class="msg warn"><span class="what">warn</span>` +
+    `${escapeHtml(m.text)}` + (m.partner
+      ? ` <button type="button" class="small nag" data-makeup="${
+        escapeHtml(m.name)}" data-makeup-to="${escapeHtml(m.partner)}"
+        >take the best of ${escapeHtml(m.name)} and ${
+        escapeHtml(m.partner)}</button>` : '') +
+    '</div>').join('');
 }
 
 /* The check's messages are redrawn from the document on every edit.  This one
@@ -737,7 +771,16 @@ function drawCategories(form) {
     return;
   }
 
-  $('cats').innerHTML = form.cat_list.map((c) => {
+  // guesses grade, so they say so until they are edited
+  const nGuess = form.cat_list.filter(isGuess).length;
+  const source = (state.catHintList || []).length
+    ? 'your canvas groups and assignment names' : 'your assignment names';
+  const guessNote = nGuess
+    ? `<p class="guess-note">Guessed from ${source}, weighted evenly. ` +
+      'Set the weights you mean and remove any category that is wrong.</p>'
+    : '';
+
+  $('cats').innerHTML = guessNote + form.cat_list.map((c) => {
     const late = c.late || {};
     const on = !!c.late;
     const grace = late.grace_period_minutes;
@@ -753,7 +796,10 @@ function drawCategories(form) {
           <input type="number" data-act="weight" min="0" step="1"
             value="${escapeHtml(c.weight)}"></label>
         <span class="cat-share">${c.weight_frac === null ? ''
-          : (c.weight_frac * 100).toFixed(1) + '%'}</span>
+          : (c.weight_frac * 100).toFixed(1) + '%'}</span>${isGuess(c)
+          ? '<span class="tag guess" title="guessed when the gradebook '
+            + 'loaded; edit the weight to make it yours">guess</span>'
+          : ''}
         <span class="f"><select data-act="rule" aria-label="score rule">
           ${ruleOptions(rule)}</select>${rule ? `
           <select data-act="rule-n" aria-label="how many">
@@ -2775,8 +2821,10 @@ $('cats').addEventListener('change', (e) => {
 
 $('cats').addEventListener('click', (e) => {
   if (e.target.getAttribute('data-act') !== 'remove') return;
-  applyEdit('remove_category',
-            { cat: e.target.closest('.cat-card').getAttribute('data-cat') });
+  const cat = e.target.closest('.cat-card').getAttribute('data-cat');
+  // put back by hand, it is the instructor's category, not the guess
+  if (state.seedCat) delete state.seedCat[cat];
+  applyEdit('remove_category', { cat });
 });
 
 $('thresh-list').addEventListener('change', () =>
@@ -3333,6 +3381,15 @@ function isTyping(el) {
   return el.tagName === 'INPUT'
     && !['checkbox', 'radio', 'button', 'submit'].includes(el.type);
 }
+
+$('messages').addEventListener('click', (e) => {
+  const from = e.target.getAttribute('data-makeup');
+  if (from === null) return;
+  const to = e.target.getAttribute('data-makeup-to');
+  applyEdit('set_substitute', {
+    target: to, ass_list: [...new Set([...(maxOf(to) || []), from])],
+  });
+});
 
 $('messages').addEventListener('click', (e) => {
   if (e.target.id !== 'reseed') return;

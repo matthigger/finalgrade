@@ -9,11 +9,24 @@ It is deliberately data first and text second.  render() is one way to show a
 Report; a browser is meant to be another, so nothing here formats anything it
 also computes.
 """
+import re
+import statistics
 import warnings
 from dataclasses import dataclass, field
 
 from .errors import FinalgradeError
 from .gradebook import Gradebook, match_set, rule_warn_list
+
+# a makeup or alternate version looks like this: under MAKEUP_FRAC of the
+# class submitted it, while the median of its siblings (same leading word) is
+# at least SIBLING_FRAC.  its zeros then count against everyone who sat the
+# main version
+MAKEUP_FRAC = .2
+SIBLING_FRAC = .8
+
+# a name as runs of letters and runs of digits: exam2b -> exam, 2, b.  digits
+# are one token so hw10 shares only 'hw' with hw1, not 'hw1'
+RE_TOKEN = re.compile(r'[^\W\d_]+|\d+')
 
 
 @dataclass
@@ -49,6 +62,24 @@ class CategoryRow:
 
 
 @dataclass
+class MakeupRow:
+    """An assignment few submitted while its siblings are near full.
+
+    Attributes:
+        name (str): the sparse assignment, e.g. exam2b
+        n_complete (int): students with a non-zero score on it
+        n_student (int): students graded
+        partner (str | None): the near-full sibling sharing the most of its
+            name (exam2a), which it most likely stands in for; None when no
+            sibling shares more than the leading word
+    """
+    name: str
+    n_complete: int
+    n_student: int
+    partner: str = None
+
+
+@dataclass
 class Report:
     """ a policy and a gradebook, as far as they can be checked together """
     f_grade: str = ''
@@ -66,6 +97,8 @@ class Report:
     ass_problem_dict: dict = field(default_factory=dict)
     # true when no category is weighted: every assignment counts by points
     weight_by_point: bool = False
+    # assignments that look like a makeup counted as its own assignment
+    makeup_list: list = field(default_factory=list)
 
     @property
     def ok(self):
@@ -205,6 +238,95 @@ def _add_problem(report, policy, gradebook):
     if not report.ass_list:
         report.error_list.append('no assignment is left to grade')
 
+    cat_ass_dict = {cat.name: cat.ass_list for cat in report.cat_list}
+    report.makeup_list = find_makeup_list(
+        report.ass_list,
+        skip_set=_makeup_skip_set(policy, gradebook, cat_ass_dict))
+
+
+def _makeup_skip_set(policy, gradebook, cat_ass_dict):
+    """ assignments where few submissions are expected or already handled
+
+    Extra credit and keep_high categories are optional by design, and an
+    assignment already substituted into another has been dealt with.
+    """
+    skip_set = set(match_set(gradebook.ass_list, policy.extra_list))
+    for src_list in policy.sub_dict.values():
+        skip_set.update(src_list)
+    for cat, n in policy.cat_keep_dict.items():
+        if n:
+            skip_set.update(cat_ass_dict.get(cat, []))
+    return skip_set
+
+
+def find_makeup_list(row_list, skip_set=()):
+    """Find assignments that look like a makeup only a few students sat.
+
+    Siblings are the other assignments with the same leading word.  A
+    makeup is flagged when under MAKEUP_FRAC of the class submitted it and
+    its siblings' median submission rate is at least SIBLING_FRAC.  Nobody
+    submitting at all is not flagged: that is work not yet graded.
+
+    Args:
+        row_list (list): AssignmentRow, the graded assignments
+        skip_set (set): names never flagged, nor used as siblings
+
+    Returns:
+        makeup_list (list): MakeupRow, in row_list order
+    """
+    row_list = [r for r in row_list
+                if r.name not in skip_set and r.complete_frac is not None]
+    tok_dict = {r.name: RE_TOKEN.findall(r.name) for r in row_list}
+
+    makeup_list = []
+    for row in row_list:
+        if not row.n_complete or row.complete_frac >= MAKEUP_FRAC:
+            continue
+
+        tok_list = tok_dict[row.name]
+        sib_list = [r for r in row_list if r.name != row.name
+                    and tok_dict[r.name][:1] == tok_list[:1]]
+        if not sib_list or statistics.median(
+                r.complete_frac for r in sib_list) < SIBLING_FRAC:
+            continue
+
+        # more than the leading word in common: exam2a for exam2b, but no
+        # partner for hw9 among hw1..hw8
+        partner, n_best = None, 1
+        for sib in sib_list:
+            if sib.complete_frac < SIBLING_FRAC:
+                continue
+            n = _n_common(tok_list, tok_dict[sib.name])
+            if n > n_best:
+                partner, n_best = sib.name, n
+
+        makeup_list.append(MakeupRow(name=row.name,
+                                     n_complete=row.n_complete,
+                                     n_student=row.n_student,
+                                     partner=partner))
+    return makeup_list
+
+
+def _n_common(a_list, b_list):
+    """ how many leading tokens two names share """
+    n = 0
+    for a, b in zip(a_list, b_list):
+        if a != b:
+            break
+        n += 1
+    return n
+
+
+def fmt_makeup(makeup):
+    """ a MakeupRow as one sentence, for the terminal and the browser """
+    n_rest = makeup.n_student - makeup.n_complete
+    s = (f'{makeup.name}: only {makeup.n_complete} of {makeup.n_student} '
+         f'submitted, so the other {n_rest} score 0 on it.')
+    if makeup.partner:
+        return s + (f' A makeup? Take the best of it and {makeup.partner}.')
+    return s + (' A makeup, or still being graded? Take the best of it and '
+                'the assignment it stands in for, or exclude it.')
+
 
 def _blame(report, ass, problem):
     """ files a problem against the assignment it is about """
@@ -313,12 +435,18 @@ def render(report):
             ('category', 'weight', 'drop/keep', 'late', 'assignments'),
             row_list)
 
-    if report.warn_list or report.error_list:
+    if report.warn_list or report.error_list or report.makeup_list:
         line_list.append('')
         for s in report.error_list:
             line_list.append(f'error: {s}')
         for s in report.warn_list:
             line_list.append(f'warn : {s}')
+        for makeup in report.makeup_list:
+            line_list.append(f'warn : {fmt_makeup(makeup)}')
+            if makeup.partner:
+                line_list.append(
+                    f'       assignments/substitute: {makeup.partner}: '
+                    f'[{makeup.name}]')
 
     line_list.append('')
     line_list.append('policy looks usable' if report.ok
