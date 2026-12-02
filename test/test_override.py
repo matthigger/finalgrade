@@ -201,6 +201,16 @@ class TestOrder:
         assert log['bob@u.edu'][0]['text'] == \
             'survey1 set to 100% by override (was 0%)'
 
+    def test_everyone_filling_a_blank_is_not_logged(self, prepared):
+        """A planned survey is blank for all; filling it changes nothing."""
+        gradebook, log = prepared('assignments:\n  planned:\n'
+                                  '    survey2: 1\n'
+                                  'override:\n  everyone:\n    survey: 1\n')
+
+        assert gradebook.df_perc['survey2'].eq(1).all()
+        assert not any('survey2' in e['text']
+                       for e_list in log.values() for e in e_list)
+
 
 class TestEmail:
     def test_an_unknown_student_is_refused(self, prepared):

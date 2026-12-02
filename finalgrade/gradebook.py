@@ -505,8 +505,10 @@ class Gradebook:
 
         EVERYONE entries go first, so a student's own entry for the same
         assignment overwrites them.  A waiver applied later still wins.
-        Logged per student, but an EVERYONE entry only where it changed the
-        score: a class-wide rule restated on every row is noise.
+        Logged per student, but an EVERYONE entry only where it replaced a
+        different score: a class-wide rule restated on every row is noise,
+        and a blank it fills (a student's sheet, planned work) changed
+        nothing the student entered.
 
         Args:
             override_dict (dict): who -> {name: fraction of max points}, see
@@ -541,7 +543,8 @@ class Gradebook:
                     if self.df_submit is not None:
                         self.df_submit.at[email, ass] = True
 
-                    if log is None or (who == EVERYONE and was == perc):
+                    if log is None or (who == EVERYONE and (
+                            pd.isna(was) or was == perc)):
                         continue
                     had = 'nothing' if pd.isna(was) else f'{was:.0%}'
                     log.setdefault(email, []).append(dict(

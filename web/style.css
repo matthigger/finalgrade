@@ -996,6 +996,7 @@ table.thresh .unit { white-space: nowrap; }
   font-variant-numeric: tabular-nums;
 }
 
+.stud-letter[title] { cursor: help; }
 .stud-letter {
   font-size: .8rem;
   background: var(--accent);
@@ -1475,10 +1476,6 @@ body.student-link header { padding: 1.2rem 0 .8rem; }
   font-size: .75rem;
   color: var(--ink-faint);
 }
-.lg-in::before { content: "✓ "; color: var(--accent); font-weight: 700; }
-.lg-out { color: var(--ink-faint); }
-.lg-out::before { content: "– "; }
-.lg-late { color: var(--warn); }
 .lg-how { margin-left: auto; }
 
 .cat-folds { border-top: 1px solid var(--line); }

@@ -1319,7 +1319,8 @@ function drawStudent(form) {
           : ''}
         ${graded
           ? `<span class="stud-grade">${delta(stud, graded)}${pct(graded.mean)}
-              <span class="stud-letter">${escapeHtml(graded.letter)}</span>
+              <span class="stud-letter"${letterTitle(graded)}>${
+          escapeHtml(graded.letter)}</span>
              </span>`
           : '<span class="empty">no grade yet</span>'}
       </div>
@@ -1430,7 +1431,6 @@ function drawSoloCard(form, stud, graded) {
       ${graded && hasEntered() ? gradeSum(graded, catList) : ''}
       ${adjustBlock(form, stud)}
       ${graded ? adjustForm(form, stud, graded) : ''}
-      ${graded && hasEntered() ? threshRow(graded) : ''}
       ${graded ? auditLog(graded) : ''}
     </div>`;
 }
@@ -1464,17 +1464,29 @@ function soloHead(stud, graded, catList) {
       ${studHeadName(stud)}
       <span class="stud-grade">${fresh ? delta(stud, graded) : ''}${
   pct(graded.mean)}
-        <span class="stud-letter">${escapeHtml(graded.letter)}</span>
+        <span class="stud-letter"${letterTitle(graded)}>${
+          escapeHtml(graded.letter)}</span>
       </span>
     </div>${note}`;
 }
 
-/* the one key to the marks used in the folds below */
+/* The range of percentages the grade's letter covers, as hover text: the
+ * question a letter provokes is how far away the next one is.  Read from the
+ * cutoffs that produced the letter. */
+function letterTitle(graded) {
+  const list = (state.grades || {}).thresh_list || [];
+  const i = list.findIndex((t) => t.letter === graded.letter);
+  if (i < 0) return '';
+  const lo = list[i].perc;
+  const text = i === 0 ? `${graded.letter}: ${pct(lo)} and up`
+    : lo <= 0 ? `${graded.letter}: below ${pct(list[i - 1].perc)}`
+      : `${graded.letter}: ${pct(lo)} to under ${pct(list[i - 1].perc)}`;
+  return ` title="${escapeHtml(text)}"`;
+}
+
+/* where to look for how a score counts */
 function legendHtml() {
-  return `<p class="legend" aria-hidden="true">
-    <span class="lg lg-in">counted</span>
-    <span class="lg lg-out">not counted</span>
-    <span class="lg lg-late">late</span>
+  return `<p class="legend">
     <span class="lg-how">open a category to see how each score counts</span>
   </p>`;
 }
@@ -1790,26 +1802,6 @@ function adjustChip(kind, ass, said) {
     <button type="button" data-unadjust="${escapeHtml(kind)}"
       data-ass="${escapeHtml(ass)}" title="take this back out">&times;</button>
   </span>`;
-}
-
-/* Where the letters fall, because the question a grade provokes is how far
- * away the next one is.  Read from the policy that produced the letter, so
- * the answer cannot be a different set of cutoffs than the one applied. */
-function threshRow(graded) {
-  const list = (state.grades || {}).thresh_list || [];
-  if (!list.length) return '';
-
-  const cell = (item) => `<span class="mini${
-    item.letter === graded.letter ? ' is-mine' : ''}">
-    <span class="mini-k">${escapeHtml(item.letter)}</span>
-    <span class="mini-v">${pct(item.perc)}${
-  item.letter === graded.letter ? ' · yours' : ''}</span></span>`;
-
-  return `<details class="audit" data-fold="thresh"${foldOpen('thresh')}>
-    <summary>letter grades <span class="sub">what each one takes</span>
-    </summary>
-    <div class="mini-row">${list.map(cell).join('')}</div>
-  </details>`;
 }
 
 /* The maxes standing for this student, as one more row of the same grid --

@@ -253,7 +253,7 @@ Imposes a score, whatever was earned or whether anything was handed in. The firs
 - **A score is a fraction of the max points**: `0` is zero, `1` is full credit, `.85` is 85%. Anything outside 0–1 is refused rather than graded (write `.85`, not `85`), except on an extra-credit assignment, which may go above 1.
 - **Names match by substring**, like `exclude`, so `quiz3` catches `quiz3a_q1`, `quiz3b_q2` and every other version. That cuts both ways: `hw1` also catches `hw10`. `finalgrade check` lists exactly which assignments each override hit, and a name that matches nothing is an error naming the closest assignments.
 - **Override every version of a quiz.** Overrides are applied after `versions` combines a question's versions and before `substitute`, which then takes the best of the versions: zero `quiz3a` alone and the student keeps their `quiz3b` score. A name that catches them all, like `quiz3` above, does this in one line, and so does a version group's label.
-- **`everyone` is every graded student**, after `email_list` has pruned the roster. A student's own entry beats `everyone` on the same assignment, and `waive` beats both.
+- **`everyone` is every graded student**, after `email_list` has pruned the roster. A student's own entry beats `everyone` on the same assignment, and `waive` beats both. The computation log shows an `everyone` entry only where it replaced a different score, so a survey already at 100% gets no line.
 - **Before the completion threshold**, so 100% for everyone on a survey is never dropped for low completion.
 
 Emails are matched by prefix and refused if they name nobody, like every other student setting. By default nothing is overridden.
