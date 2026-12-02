@@ -96,6 +96,45 @@ class OverrideRow:
 
 
 @dataclass
+class VersionRow:
+    """One version group, and what it combined.
+
+    Attributes:
+        label (str): the name the group is graded under
+        pattern_list (list): its entries, as normalized
+        member_list (list): the versions it combined; empty while the label
+            is planned work none of whose versions are uploaded
+        points (float | None): the label's max points, after prepare
+        n_complete (int | None): students with a non-zero label score
+        n_student (int): students graded
+        cat_list (list): weighted categories catching the label
+    """
+    label: str
+    pattern_list: list = field(default_factory=list)
+    member_list: list = field(default_factory=list)
+    points: float = None
+    n_complete: int = None
+    n_student: int = 0
+    cat_list: list = field(default_factory=list)
+
+
+@dataclass
+class AliasRow:
+    """A version named outright, which stands for its whole group.
+
+    Attributes:
+        section (str): where it was named (waive, max, override, ...)
+        who (str): the email it is under, '' for a course-wide section
+        name (str): the version as named
+        label (str): the group it resolved to
+    """
+    section: str
+    who: str
+    name: str
+    label: str
+
+
+@dataclass
 class Report:
     """ a policy and a gradebook, as far as they can be checked together """
     f_grade: str = ''
@@ -118,6 +157,9 @@ class Report:
     # every override name, with what it matched: a substring hits more than
     # it looks like it should (hw1 also catches hw10)
     override_list: list = field(default_factory=list)
+    # every version group, and every version named in place of its group
+    version_list: list = field(default_factory=list)
+    alias_list: list = field(default_factory=list)
 
     @property
     def ok(self):
@@ -162,11 +204,12 @@ def build_report(policy, f_grade):
 
     record = dict()
     override_hit = dict()
+    alias_hit = []
     with warnings.catch_warnings(record=True) as warn_list:
         warnings.simplefilter('always')
         try:
             policy.prepare(gradebook, record=record,
-                           override_hit=override_hit)
+                           override_hit=override_hit, alias_hit=alias_hit)
         except FinalgradeError as e:
             report.error_list.append(str(e))
         finally:
@@ -181,7 +224,8 @@ def build_report(policy, f_grade):
     for ass in gradebook.ass_list:
         report.ass_list.append(AssignmentRow(
             name=ass,
-            points=float(points_0.get(ass, float('nan'))),
+            points=float(gradebook.points.get(ass, points_0.get(
+                ass, float('nan')))),
             n_complete=int(complete.get(ass, 0)),
             n_student=report.n_student,
             cat_list=[cat for cat, a_list in cat_ass_dict.items()
@@ -214,6 +258,22 @@ def build_report(policy, f_grade):
             report.override_list.append(OverrideRow(
                 who=who, name=name, value=policy.override_dict[who][name],
                 ass_list=list(ass_list)))
+
+    member_dict = gradebook.version_member_dict
+    for label, pattern_list in policy.version_dict.items():
+        member_list = member_dict.get(label, [])
+        graded = label in gradebook.points.index
+        points = gradebook.points[label] if graded else (
+            points_0[member_list[0]] if member_list else None)
+        report.version_list.append(VersionRow(
+            label=label, pattern_list=list(pattern_list),
+            member_list=list(member_list),
+            points=None if points is None else float(points),
+            n_complete=int(complete[label]) if graded else None,
+            n_student=report.n_student,
+            cat_list=[cat for cat, a_list in cat_ass_dict.items()
+                      if label in a_list]))
+    report.alias_list = [AliasRow(*row) for row in alias_hit]
 
     _add_problem(report, policy, gradebook)
 
@@ -461,6 +521,23 @@ def render(report):
         line_list += text_table(
             ('category', 'weight', 'drop/keep', 'late', 'assignments'),
             row_list)
+
+    if report.version_list:
+        line_list.append('')
+        line_list += text_table(
+            ('version group', 'versions', 'points', 'submitted', 'category'),
+            [(row.label,
+              ', '.join(row.member_list)
+              or f'(none yet: {", ".join(row.pattern_list)})',
+              '-' if row.points is None else f'{row.points:g}',
+              '-' if row.n_complete is None
+              else f'{row.n_complete}/{row.n_student}',
+              ', '.join(row.cat_list) or '-')
+             for row in report.version_list])
+        for row in report.alias_list:
+            who = f' for {row.who}' if row.who else ''
+            line_list.append(f'{row.section}{who}: {row.name} stands for '
+                             f'{row.label}')
 
     if report.override_list:
         line_list.append('')

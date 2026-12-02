@@ -1,11 +1,12 @@
 import pathlib
+import re
 import shutil
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from ruamel.yaml import YAML
 
-from .assign_list import normalize
+from .assign_list import normalize, resolve_versions, WILDCARD_SET
 from .errors import PolicyError
 from .gradebook import EVERYONE, Gradebook
 
@@ -34,6 +35,7 @@ YAML_KEY_DICT = {
     'cat_late_dict': ('category', 'late_penalty'),
     'remove_list': ('assignments', 'exclude'),
     'sub_dict': ('assignments', 'substitute'),
+    'version_dict': ('assignments', 'versions'),
     'plan_dict': ('assignments', 'planned'),
     'extra_list': ('assignments', 'extra_credit'),
     'exclude_complete_thresh': ('assignments', 'exclude_complete_thresh'),
@@ -127,6 +129,23 @@ def _find_problem(d, tree, path=()):
     return problem_list
 
 
+# a value starting with * is a yaml alias, and one starting with [ that goes
+# on past its ] is a broken flow list: both are patterns that needed quotes
+RE_UNQUOTED = re.compile(r'(?::|^\s*-)\s+(\*|\[[^\]\n]*\]\S)', re.M)
+
+
+def _quote_hint(f_policy):
+    """Return a hint when a parse failure looks like an unquoted pattern."""
+    try:
+        text = pathlib.Path(f_policy).read_text()
+    except OSError:
+        return ''
+    if not RE_UNQUOTED.search(text):
+        return ''
+    return ('\n  a pattern starting with *, ? or [ needs quotes in yaml, '
+            'e.g. quiz1_q1: "*_q1_*"')
+
+
 def check_key(d):
     """ raises unless every setting in d is one this package reads
 
@@ -150,6 +169,7 @@ SECTION_TYPE_DICT = {
     'late_waive_dict': dict, 'grade_thresh': dict, 'remove_list': list,
     'email_list': list, 'plan_dict': dict, 'max_dict': dict,
     'extra_list': list, 'note_dict': dict, 'override_dict': dict,
+    'version_dict': dict,
 }
 
 SECTION_SHAPE_DICT = {
@@ -169,6 +189,8 @@ class Policy:
     cat_keep_dict: dict = field(default_factory=dict)
     remove_list: list = field(default_factory=list)
     sub_dict: dict = field(default_factory=dict)
+    # label -> [pattern, ...]: versions of one question graded as one
+    version_dict: dict = field(default_factory=dict)
     plan_dict: dict = field(default_factory=dict)
     extra_list: list = field(default_factory=list)
     max_dict: dict = field(default_factory=dict)
@@ -190,7 +212,7 @@ class Policy:
     EMPTY_DICT_TUP = ('cat_weight_dict', 'cat_drop_dict', 'cat_keep_dict',
                       'sub_dict', 'waive_dict', 'cat_late_dict',
                       'late_waive_dict', 'plan_dict', 'max_dict', 'note_dict',
-                      'override_dict')
+                      'override_dict', 'version_dict')
     EMPTY_LIST_TUP = ('remove_list', 'email_list', 'extra_list')
 
     def __post_init__(self):
@@ -277,6 +299,33 @@ class Policy:
             perc_dict[normalize(str(name))] = float(perc)
         return perc_dict
 
+    @staticmethod
+    def _parse_versions(label, val):
+        """Parse one versions entry into a list of normalized patterns.
+
+        Args:
+            label (str): the group's label, as written
+            val (str | list | None): a pattern or exact name, or a list
+
+        Returns:
+            pattern_list (list): normalized patterns, at least one
+        """
+        if isinstance(val, str):
+            val = [val]
+        if not isinstance(val, list) or not val \
+                or not all(isinstance(v, str) and v.strip() for v in val):
+            raise PolicyError(
+                f'assignments/versions/{label} must be a pattern (quiz1?_q1_*'
+                f'), an assignment name, or a list of them, got {val!r}')
+        bad = sorted(c for c in WILDCARD_SET if c in str(label))
+        if bad:
+            raise PolicyError(
+                f'assignments/versions: the label {label} holds a wildcard '
+                f'({"".join(bad)}).  the label is the one name the versions '
+                f'are graded under, so it is written out; the pattern goes '
+                f'on the right')
+        return [normalize(v) for v in val]
+
     def _normalize(self):
         """Normalizes category/assignment names and validates policy values."""
         from warnings import warn
@@ -300,6 +349,10 @@ class Policy:
 
         self.plan_dict = {normalize(a): p
                           for a, p in self.plan_dict.items()}
+
+        self.version_dict = {
+            normalize(str(label)): self._parse_versions(label, val)
+            for label, val in self.version_dict.items()}
 
         self.max_dict = {
             email.lower(): {
@@ -567,7 +620,8 @@ class Policy:
             'policy names a student who is not in the gradebook, so the '
             'entry would do nothing:\n' + '\n'.join(line_list))
 
-    def prepare(self, gradebook, record=None, log=None, override_hit=None):
+    def prepare(self, gradebook, record=None, log=None, override_hit=None,
+                alias_hit=None):
         """ everything that happens to a gradebook before it is averaged
 
         The step order is load bearing; each comment below states what breaks
@@ -581,6 +635,9 @@ class Policy:
             log (dict): if given, email -> list of what happened to them
             override_hit (dict): if given, filled with who -> {name:
                 [assignments it matched]} for every override
+            alias_hit (list): if given, filled with (section, who, name,
+                label) for every version member named outright, which
+                stands for its group (see combine_versions)
 
         Returns:
             gradebook (Gradebook): the same object
@@ -607,7 +664,13 @@ class Policy:
         if self.email_list:
             gradebook.prune_email(email_list=self.email_list)
 
-        # 1b. override before substitute, so that overriding every version
+        # 1b. versions into one question each, before override: every later
+        #     step, the threshold and keep_high included, sees one
+        #     assignment per question, and an override names the question
+        if self.version_dict:
+            self.combine_versions(gradebook, log=log, alias_hit=alias_hit)
+
+        # 1c. override before substitute, so that overriding every version
         #     of a quiz holds once substitution takes their max.  before the
         #     exclusions and the threshold too, so 100% for everyone on a
         #     survey is never dropped for low completion
@@ -625,11 +688,13 @@ class Policy:
         # 2b. the same rule for one student at a time: a makeup only one
         #     person sat needs no policy-wide rule to describe it
         if self.max_dict:
-            gradebook.take_max(self.max_dict, log=log)
+            gradebook.take_max(self._alias_max(gradebook), log=log)
 
         # 3. explicit exclusions before the completion threshold, so the
         #    threshold isn't computed over assignments already on their way out
         for ass in self.remove_list:
+            if self._exclude_member(gradebook, ass):
+                continue
             before_set = set(gradebook.ass_list)
             gradebook.remove(ass, multi=True)
             for _ass in sorted(before_set - set(gradebook.ass_list)):
@@ -659,6 +724,127 @@ class Policy:
                 'and none are planned')
 
         return gradebook
+
+    def combine_versions(self, gradebook, log=None, alias_hit=None):
+        """Combine each version group, then check what names its members.
+
+        Refuses a member under assignments/substitute (either side: the
+        group already takes the best of its versions) and an
+        extra_credit name that matches only members.  A substitute
+        targeting a label is fine, as for a final-exam retake.
+
+        Args:
+            gradebook (Gradebook): modified in place
+            log (dict): if given, email -> list of what happened
+            alias_hit (list): if given, filled as prepare describes
+        """
+        from warnings import warn
+
+        version_of = {member: label for label, member_list in
+                      resolve_versions(self.version_dict,
+                                       gradebook.df_perc.columns,
+                                       planned=self.plan_dict,
+                                       points=gradebook.points)[0].items()
+                      for member in member_list}
+
+        sub_list = sorted({name for target, src_list in self.sub_dict.items()
+                           for name in [target, *src_list]
+                           if name in version_of})
+        if sub_list:
+            raise PolicyError(
+                'assignments/substitute names a version that '
+                'assignments/versions already groups: '
+                + ', '.join(f'{m} (in {version_of[m]})' for m in sub_list)
+                + '.  the group takes the best of its versions by itself; '
+                'a substitute may target the label instead')
+
+        for text in gradebook.combine_versions(
+                self.version_dict, planned=self.plan_dict, log=log):
+            warn(text)
+
+        ass_list = gradebook.ass_list
+        for name in self.extra_list:
+            label_list = self._member_only(ass_list, name)
+            if label_list:
+                raise PolicyError(
+                    f'assignments/extra_credit: {name} matches only versions '
+                    f'grouped under {", ".join(label_list)}, which count '
+                    f'through their label.  name the label instead')
+
+        if alias_hit is not None:
+            alias_hit += self._iter_alias(gradebook.version_of)
+
+    @staticmethod
+    def _member_only(ass_list, name):
+        """Return the labels whose members alone a fragment matches, else [].
+
+        Args:
+            ass_list (AssignmentList): after combine_versions, with alias
+            name (str): normalized name or fragment, as the policy wrote it
+        """
+        if name in ass_list.alias or any(True for _ in
+                                         ass_list.match_iter(name)):
+            return []
+        return sorted({label for member, label in ass_list.alias.items()
+                       if name in member})
+
+    def _iter_alias(self, version_of):
+        """Yield (section, who, name, label) per member named outright."""
+        for section, d in (('waive', self.waive_dict),
+                           ('waive_late', self.late_waive_dict)):
+            for email, name_list in d.items():
+                for name in name_list:
+                    if name in version_of:
+                        yield section, email, name, version_of[name]
+        for email, target_dict in self.max_dict.items():
+            for target, src_list in target_dict.items():
+                for name in [target, *src_list]:
+                    if name in version_of:
+                        yield 'max', email, name, version_of[name]
+        for who, score_dict in self.override_dict.items():
+            for name in score_dict:
+                if name in version_of:
+                    yield 'override', who, name, version_of[name]
+        for name in self.extra_list:
+            if name in version_of:
+                yield 'extra_credit', '', name, version_of[name]
+
+    def _alias_max(self, gradebook):
+        """Return max_dict with every member name replaced by its label."""
+        version_of = getattr(gradebook, 'version_of', {})
+        out = dict()
+        for email, target_dict in self.max_dict.items():
+            out[email] = dict()
+            for target, src_list in target_dict.items():
+                target = version_of.get(target, target)
+                src_list = [version_of.get(s, s) for s in src_list]
+                out[email].setdefault(target, [])
+                out[email][target] += [s for s in src_list
+                                       if s not in out[email][target]]
+        return out
+
+    def _exclude_member(self, gradebook, name):
+        """Warn and return True when an exclude names only versions.
+
+        Leaving out one version would leave out its group, through the alias
+        that stands a member for its label; that is never what naming one
+        version means, so it does nothing instead.
+        """
+        from warnings import warn
+
+        version_of = getattr(gradebook, 'version_of', {})
+        if name in version_of:
+            warn(f'assignments/exclude: {name} is a version of '
+                 f'{version_of[name]}, which takes the best of its versions, '
+                 f'so leaving it out does nothing (exclude {version_of[name]}'
+                 f' to leave out the question)')
+            return True
+        label_list = self._member_only(gradebook.ass_list, name)
+        if label_list:
+            warn(f'assignments/exclude: {name} matches only versions of '
+                 f'{", ".join(label_list)}, so it leaves nothing out')
+            return True
+        return False
 
     def __call__(self, f_scope, log=None):
         """ runs the processing pipeline given policy and f_scope
@@ -726,7 +912,8 @@ class Policy:
             d = yaml.load(f_policy)
         except Exception as e:
             raise PolicyError(
-                f'failed to parse policy file {f_policy}: {e}') from e
+                f'failed to parse policy file {f_policy}: {e}'
+                f'{_quote_hint(f_policy)}') from e
 
         if d is None:
             # an empty file is a policy with nothing set, which is the

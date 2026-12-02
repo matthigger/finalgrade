@@ -5,7 +5,8 @@ from warnings import warn
 import numpy as np
 import pandas as pd
 
-from .assign_list import AssignmentList, AssignmentNotFoundError, normalize
+from .assign_list import (AssignmentList, AssignmentNotFoundError, normalize,
+                          resolve_versions)
 from .errors import PolicyError, GradebookError
 from .get_mean_drop_low import get_count_idx, get_mean_drop_low
 from .perc_to_letter import perc_to_letter
@@ -345,11 +346,14 @@ class Gradebook:
         self.planned_list = list(part_dict.get('planned_list', []))
         self.df_submit = part_dict.get('df_submit')
         self.cat_hint_list = part_dict.get('cat_hint_list', [])
+        # {member: label} for every version combined by combine_versions
+        self.version_of = dict(part_dict.get('version_of', {}))
 
     @property
     def ass_list(self):
         """ assignments currently in the gradebook (follows df_perc) """
-        return AssignmentList(self.df_perc.columns)
+        return AssignmentList(self.df_perc.columns,
+                              alias=getattr(self, 'version_of', None))
 
     @property
     def df_lateday(self):
@@ -458,6 +462,15 @@ class Gradebook:
             hit_dict[who], perc_dict[who] = dict(), dict()
             for name, perc in score_dict.items():
                 ass_list = sorted(self.ass_list.match_iter(name))
+                label_list = sorted({
+                    label for member, label in self.version_of.items()
+                    if name in member})
+                if not ass_list and label_list:
+                    raise PolicyError(
+                        f'override for {who}: "{name}" matches only versions '
+                        f'grouped under {", ".join(label_list)}, which are '
+                        f'scored through their label.  name the label (every '
+                        f'version) or one version in full')
                 if not ass_list:
                     near_list = difflib.get_close_matches(
                         name, self.ass_list, n=3, cutoff=.4)
@@ -571,6 +584,106 @@ class Gradebook:
         self.points = self.points.loc[col_list]
         if self.df_submit is not None:
             self.df_submit = self.df_submit.loc[:, col_list]
+
+    @property
+    def version_member_dict(self):
+        """Map each combined label to its members, sorted."""
+        out = dict()
+        for member, label in sorted(self.version_of.items()):
+            out.setdefault(label, []).append(member)
+        return out
+
+    def combine_versions(self, version_dict, planned=(), log=None):
+        """Grade each group of versions as one assignment, its label.
+
+        Each student's label score is their best percentage across the
+        members; its lateness and submitted come from that winning version,
+        ties going to a submitted one, then the least late.  Member columns
+        are dropped and recorded in version_of.  A planned label column is
+        a placeholder the group replaces; a group with no members yet stays
+        as that placeholder.  Checks are resolve_versions'.
+
+        Args:
+            version_dict (dict): {label: [pattern, ...]}, normalized
+            planned (iterable): labels the policy plans
+            log (dict): if given, email -> list of what happened; a line per
+                student who sat more than one version of a group
+
+        Returns:
+            warn_list (list): resolve_versions' warnings
+        """
+        member_dict, warn_list = resolve_versions(
+            version_dict, self.df_perc.columns, planned=planned,
+            points=self.points)
+
+        for label, member_list in member_dict.items():
+            if not member_list:
+                continue
+            if label in self.df_perc.columns and label not in member_list:
+                if label not in self.planned_list:
+                    raise PolicyError(
+                        f'assignments/versions: {label} is already an '
+                        f'assignment, and not one of its own versions')
+                self.remove(label, skip_match=True)
+                self.planned_list.remove(label)
+            self._combine_one(label, member_list, log)
+
+        col_list = sorted(self.df_perc.columns)
+        self.df_perc = self.df_perc.loc[:, col_list]
+        self.df_late_minutes = self.df_late_minutes.loc[:, col_list]
+        self.points = self.points.loc[col_list]
+        if self.df_submit is not None:
+            self.df_submit = self.df_submit.loc[:, col_list]
+        return warn_list
+
+    def _combine_one(self, label, member_list, log=None):
+        """Replace member_list's columns by one column, label (see above)."""
+        perc = self.df_perc.loc[:, member_list]
+        late = self.df_late_minutes.loc[:, member_list]
+        submit = self.df_submit.loc[:, member_list] \
+            if self.df_submit is not None \
+            else pd.DataFrame(True, index=perc.index, columns=member_list)
+
+        best_perc, best_late, best_submit = [], [], []
+        for email in perc.index:
+            key_list = [(perc.at[email, m], bool(submit.at[email, m]),
+                         -(late.at[email, m] if pd.notna(late.at[email, m])
+                           else 0), m)
+                        for m in member_list if pd.notna(perc.at[email, m])]
+            if not key_list:
+                best_perc.append(np.nan)
+                best_late.append(np.nan)
+                best_submit.append(False)
+                continue
+            win = max(key_list, key=lambda k: k[:3])[3]
+            best_perc.append(perc.at[email, win])
+            best_late.append(late.at[email, win])
+            best_submit.append(bool(submit.at[email, win]))
+
+            sat_list = [m for m in member_list if submit.at[email, m]]
+            if log is not None and len(sat_list) > 1:
+                sat = ', '.join(f'{m} {perc.at[email, m]:.0%}'
+                                for m in sat_list)
+                log.setdefault(email, []).append(dict(
+                    kind='versions',
+                    text=f'{label} is the best of the versions sat ({sat}): '
+                         f'{win}'))
+
+        was_planned = all(m in self.planned_list for m in member_list)
+        points = float(self.points[member_list[0]])
+        for member in member_list:
+            self.remove(member, skip_match=True)
+            if member in self.planned_list:
+                self.planned_list.remove(member)
+            self.version_of[member] = label
+
+        self.df_perc[label] = best_perc
+        self.df_late_minutes[label] = best_late
+        self.points[label] = points
+        if self.df_submit is not None:
+            self.df_submit[label] = best_submit
+        if was_planned:
+            self.planned_list.append(label)
 
     def take_max(self, max_dict, log=None):
         """ one student's assignment takes the best of itself and others

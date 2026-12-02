@@ -30,6 +30,7 @@ from .banner import section_list
 from .check import build_report, fmt_makeup, render
 from .policy import F_POLICY_DEFAULT, NAME_PUBLIC, Policy
 from .errors import FinalgradeError
+from .assign_list import match_pattern, normalize, version_label
 from .gradebook import Gradebook, match_set
 from .inspect import build_table, build_view, histogram
 from .seed import seed_text
@@ -38,7 +39,8 @@ from . import student as student_mod
 __all__ = ['load_csv', 'check_policy', 'grade', 'seed_policy', 'default_yaml',
            'form_state', 'edit_policy', 'bin_values', 'canvas_export',
            'banner_export', 'student_csv', 'student_policy',
-           'student_sheet', 'what_if', 'import_gradescope', 'read_policy']
+           'student_sheet', 'what_if', 'import_gradescope', 'read_policy',
+           'preview_versions']
 
 # a TemporaryDirectory's path, up to and including the separator after it:
 # what is left is the basename, which _Csv makes the user's own filename
@@ -517,8 +519,9 @@ def import_gradescope(yaml_text, pasted_html='', pasted_text='', now=None):
     See finalgrade.gs_page for how the page is read. Only assignments the
     policy plans are filled. A student sees only their own version of a
     version set, so a substitute source the policy leaves out (quiz3b) fills
-    its target's box (quiz3a), the best version winning; see
-    _version_dict.
+    its target's box (quiz3a), and a page row matching a group's pattern
+    fills its label's box, a version the policy never listed included; the
+    best version wins. See _version_dict.
 
     Args:
         yaml_text (str): contents of the posted policy.yaml
@@ -541,7 +544,13 @@ def import_gradescope(yaml_text, pasted_html='', pasted_text='', now=None):
 
     plan_dict = {ass: float(points)
                  for ass, points in policy.plan_dict.items()}
-    row_list = gs_page.read_page(pasted_html, pasted_text, set(plan_dict))
+
+    def label_of(name):
+        return version_label(name, policy.version_dict)
+
+    row_list = gs_page.read_page(
+        pasted_html, pasted_text,
+        lambda name: name in plan_dict or label_of(name) is not None)
     if not row_list:
         return dict(ok=False, error=(
             'no Gradescope assignments found there: copy your course\'s '
@@ -554,6 +563,11 @@ def import_gradescope(yaml_text, pasted_html='', pasted_text='', now=None):
     alias_dict = {src: target for target, src_list
                   in _version_dict(policy, box_list).items()
                   for src in src_list}
+    for row in row_list:
+        name = normalize(row.name)
+        label = label_of(name)
+        if label is not None and label != name and label in plan_dict:
+            alias_dict[name] = label
     res = gs_page.match_policy(row_list, plan_dict, policy.cat_late_dict,
                                when, alias_dict=alias_dict)
     if not res['matched']:
@@ -742,19 +756,22 @@ def _sheet_ass_list(policy):
     return list(gradebook.ass_list)
 
 
-def _version_dict(policy, ass_list):
-    """Map each substitute target to the sources grading leaves out.
+def _version_dict(policy, ass_list, gradebook=None):
+    """Map each one-box question to the other versions it stands for.
 
     A source excluded after substitution counts only through its target,
-    and a student sat one version, so the target's box stands for all.
+    and a student sat one version, so the target's box stands for all.  A
+    version group's label stands for its members, or for its patterns
+    where none are known (a student's sheet holds no versions).
 
     Args:
         policy (Policy): the policy being graded
         ass_list (list): the assignments left after prepare
+        gradebook (Gradebook | None): prepared, for the groups' members
 
     Returns:
-        version_dict (dict): {target: [source, ...]}, targets in ass_list
-            with at least one source missing from it
+        version_dict (dict): {target: [source or pattern, ...]}, targets
+            in ass_list
     """
     out = dict()
     for target, src_list in policy.sub_dict.items():
@@ -762,6 +779,11 @@ def _version_dict(policy, ass_list):
                     if src != target and src not in ass_list]
         if hit_list and target in ass_list:
             out[target] = hit_list
+
+    member_dict = gradebook.version_member_dict if gradebook else {}
+    for label, pattern_list in policy.version_dict.items():
+        if label in ass_list:
+            out[label] = list(member_dict.get(label) or pattern_list)
     return out
 
 
@@ -775,7 +797,7 @@ def _graded_student_list(gradebook, df_grade, policy, prepare_log=None,
     log_dict = build_log(gradebook, policy, df_grade,
                          log=prepare_log, late_dict=late_dict,
                          relaxed_dict=relaxed_dict)
-    version_dict = _version_dict(policy, gradebook.ass_list)
+    version_dict = _version_dict(policy, gradebook.ass_list, gradebook)
 
     def val(row, col):
         if col not in df_grade.columns:
@@ -822,9 +844,11 @@ def _student_ass_list(gradebook, policy, email, row, day_dict,
     submission that earned nothing, or work that was waived -- and a student
     asking about their grade is usually asking which.
     """
-    waived = set(_resolve_waive(gradebook, policy.waive_dict).get(email, ()))
-    late_waived = set(
-        _resolve_waive(gradebook, policy.late_waive_dict).get(email, ()))
+    alias = gradebook.version_of
+    waived = {alias.get(a, a) for a in
+              _resolve_waive(gradebook, policy.waive_dict).get(email, ())}
+    late_waived = {alias.get(a, a) for a in _resolve_waive(
+        gradebook, policy.late_waive_dict).get(email, ())}
 
     out_list = []
     for ass in gradebook.ass_list:
@@ -941,7 +965,80 @@ def form_state(yaml_text):
         complete_thresh=ass_dict.get('exclude_complete_thresh'),
         email_list=_str_list(data.get('email_list')),
         sub_list=_sub_list(ass_dict.get('substitute')),
+        version_list=[dict(label=str(label), pattern_list=_str_list(val))
+                      for label, val
+                      in (ass_dict.get('versions') or {}).items()],
         thresh_list=_thresh_list(data.get('grade_thresh')))
+
+
+@_no_temp_path
+def preview_versions(csv_text, yaml_text, label, pattern, name='scope.csv'):
+    """Show what one version group would combine, before it is applied.
+
+    The policy with this group set (edit.set_versions) is read and its
+    groups resolved against the gradebook as combine_versions sees it, so
+    every refusal grading would make is made here first.
+
+    Args:
+        csv_text (str): the gradebook
+        yaml_text (str): contents of the policy.yaml
+        label (str): the group's label
+        pattern (str): its pattern; commas separate several
+        name (str): the csv's filename
+
+    Returns:
+        result (dict): {ok, error, warn_list, member_list, digit_list,
+            yaml}: member_list the names the pattern matches (shown even
+            when the group is refused), digit_list those the digit guard
+            refuses, yaml the edited policy
+    """
+    out = dict(ok=False, error=None, warn_list=[], member_list=[],
+               digit_list=[], yaml=yaml_text)
+    label = normalize(str(label or ''))
+    pattern_list = [normalize(p) for p in str(pattern or '').split(',')
+                    if p.strip()]
+    if not label or not pattern_list:
+        out['error'] = 'a group needs a label and a pattern'
+        return out
+
+    try:
+        out['yaml'] = edit.apply(yaml_text, 'set_versions',
+                                 dict(label=label, pattern=pattern_list))
+    except FinalgradeError as e:
+        out['error'] = str(e)
+        return out
+
+    policy, error = _read_policy(out['yaml'])
+    if policy is None:
+        out['error'] = error
+        return out
+
+    with _Csv(csv_text, name) as f_csv:
+        try:
+            gradebook, _ = _warn_list(lambda: Gradebook.from_file(f_csv))
+        except FinalgradeError as e:
+            out['error'] = str(e)
+            return out
+
+    gradebook.add_planned(policy.plan_dict)
+    if policy.email_list:
+        _warn_list(lambda: gradebook.prune_email(policy.email_list))
+    name_list = [n for n in gradebook.df_perc.columns
+                 if not (n == label and n in gradebook.planned_list)]
+    for p in pattern_list:
+        hit_list, digit_list = match_pattern(p, name_list)
+        out['member_list'] += [n for n in hit_list
+                               if n not in out['member_list']]
+        out['digit_list'] += digit_list
+
+    try:
+        _, out['warn_list'] = _warn_list(
+            lambda: policy.combine_versions(gradebook))
+    except FinalgradeError as e:
+        out['error'] = str(e)
+        return out
+    out['ok'] = True
+    return out
 
 
 def bin_values(value_json, name_json, n_bin=20):

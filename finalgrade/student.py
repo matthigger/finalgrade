@@ -29,7 +29,7 @@ import warnings
 
 import pandas as pd
 
-from .assign_list import AssignmentList, normalize
+from .assign_list import AssignmentList, normalize, resolve_versions
 from .errors import FinalgradeError
 from .gradebook import EVERYONE, Gradebook
 from .policy import YAML_KEY_DICT
@@ -51,8 +51,8 @@ __all__ = ['policy_text', 'blank_csv', 'add_scores', 'roster_dict']
 #              per-student ones are dropped, like excuse_day_offset
 # DROP_TUP     never handed out, for the reason given at each below
 SHARE_TUP = ('cat_weight_dict', 'cat_drop_dict', 'cat_keep_dict',
-             'cat_late_dict', 'remove_list', 'sub_dict', 'plan_dict',
-             'extra_list', 'grade_thresh', 'override_dict')
+             'cat_late_dict', 'remove_list', 'sub_dict', 'version_dict',
+             'plan_dict', 'extra_list', 'grade_thresh', 'override_dict')
 DROP_TUP = (
     # every section keyed by a student.  a student who was told one of these
     # applies to them writes it in themselves -- the file says how -- which
@@ -202,6 +202,10 @@ def with_roster(policy, f_grade):
     theirs is the deliberate figure, and the export has no column for it to
     disagree with anyway.
 
+    Versions collapse into their label: the copy lists questions, one box
+    each, and a student's page row of any version still finds its box by
+    the posted pattern (assignments/versions).
+
     Args:
         policy (Policy): the instructor's own policy
         f_grade (str): the csv the class is graded from
@@ -211,6 +215,18 @@ def with_roster(policy, f_grade):
     """
     plan_dict = dict(roster_dict(f_grade))
     plan_dict.update(policy.plan_dict)
+    member_dict, _ = resolve_versions(policy.version_dict, plan_dict,
+                                      planned=policy.plan_dict,
+                                      points=plan_dict)
+    for label, member_list in member_dict.items():
+        if not member_list:
+            continue
+        points = plan_dict[member_list[0]]
+        for member in member_list:
+            plan_dict.pop(member)
+        plan_dict[label] = points
+    if any(member_dict.values()):
+        plan_dict = dict(sorted(plan_dict.items()))
     return dataclasses.replace(policy, plan_dict=plan_dict)
 
 
@@ -253,6 +269,9 @@ def policy_text(policy, f_grade=None):
         value = getattr(policy, attr)
         if attr == 'cat_late_dict':
             value = _late_section(value)
+        if attr == 'version_dict':
+            value = {label: p_list[0] if len(p_list) == 1 else p_list
+                     for label, p_list in value.items()}
         if attr == 'override_dict':
             value = {who: d for who, d in value.items() if who == EVERYONE}
         if not value:

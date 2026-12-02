@@ -87,6 +87,8 @@ def build_table(gradebook, policy):
 
     extra_set = match_set(gradebook.ass_list, policy.extra_list)
 
+    member_dict = gradebook.version_member_dict
+
     row_list = []
     seen_set = set()
     for cat, cat_frac, cat_ass_list in group_list:
@@ -102,7 +104,8 @@ def build_table(gradebook, policy):
                                  None if in_cat is None else in_cat * cat_frac,
                                  n_student,
                                  planned=ass in gradebook.planned_list,
-                                 extra=ass in extra_set))
+                                 extra=ass in extra_set,
+                                 versions=member_dict.get(ass, [])))
 
     # an assignment no category caught still has to appear, or the table
     # would quietly agree that it doesn't exist
@@ -112,13 +115,14 @@ def build_table(gradebook, policy):
                                  float(gradebook.points[ass]), None, 0.,
                                  n_student,
                                  planned=ass in gradebook.planned_list,
-                                 extra=ass in extra_set))
+                                 extra=ass in extra_set,
+                                 versions=member_dict.get(ass, [])))
 
     return row_list
 
 
 def _row(gradebook, ass, cat, points, in_cat, weight, n_student,
-         planned=False, extra=False):
+         planned=False, extra=False, versions=()):
     """ one assignment's row of the table """
     s_perc = gradebook.df_perc[ass]
 
@@ -138,7 +142,9 @@ def _row(gradebook, ass, cat, points, in_cat, weight, n_student,
         # work not set yet: the table offers to remove it again
         planned=planned,
         # its share is what it could add, not what it takes up
-        extra=extra)
+        extra=extra,
+        # the versions a group label takes the best of, [] for the rest
+        versions=list(versions))
 
 
 def _pair(s_final, s_raw):

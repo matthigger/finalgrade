@@ -17,6 +17,7 @@ import dataclasses
 import datetime
 import html.parser
 import re
+from typing import Callable
 
 from .assign_list import normalize
 from .gradebook import GRACE_DEFAULT, minutes_to_days
@@ -212,17 +213,19 @@ def _is_status(cell: str) -> bool:
     return bool(SCORE_RE.match(cell)) or normalize(cell) in STATUS_SET
 
 
-def read_text(text: str, name_set: set) -> list:
+def read_text(text: str, is_name: Callable[[str], bool]) -> list:
     """Read assignment rows out of a page copied as plain text.
 
     Text has no markup to say where a row starts, so a row is a cell that is
-    a known assignment name (normalized, in name_set), or any cell directly
-    followed by a status cell; the cells after it up to the next row are its
-    status. No dates: a plain-text page shows them without a year.
+    a known assignment name (is_name of its normalized text), or any cell
+    directly followed by a status cell; the cells after it up to the next
+    row are its status. No dates: a plain-text page shows them without a
+    year.
 
     Args:
         text (str): the page as copied (cells split by tabs and newlines)
-        name_set (set): normalized assignment names the policy knows
+        is_name (Callable): normalized cell -> whether the policy knows it
+            as an assignment, or as a version of one
 
     Returns:
         row_list (list): Row per assignment, in page order
@@ -235,7 +238,7 @@ def read_text(text: str, name_set: set) -> list:
     for idx, cell in enumerate(cell_list):
         nxt = cell_list[idx + 1] if idx + 1 < len(cell_list) else ''
         if not _is_status(cell) and late_minutes(cell) is None and (
-                normalize(cell) in name_set or _is_status(nxt)):
+                is_name(normalize(cell)) or _is_status(nxt)):
             row = Row(name=' '.join(cell.split()))
             row_list.append(row)
             if _is_status(nxt):
@@ -246,10 +249,11 @@ def read_text(text: str, name_set: set) -> list:
     return row_list
 
 
-def read_page(html_text: str, plain_text: str, name_set: set) -> list:
+def read_page(html_text: str, plain_text: str,
+              is_name: Callable[[str], bool]) -> list:
     """Read rows from html when it has any, else from the plain text."""
     row_list = read_html(html_text) if html_text else []
-    return row_list or read_text(plain_text, name_set)
+    return row_list or read_text(plain_text, is_name)
 
 
 def _grace(ass: str, cat_late_dict: dict) -> float:

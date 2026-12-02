@@ -422,6 +422,28 @@ def set_substitute(data, target, ass_list):
     _clear_if_empty(data, 'assignments', 'substitute')
 
 
+def set_versions(data, label, pattern):
+    """Grade every assignment pattern matches as one question, label.
+
+    Args:
+        data (CommentedMap): policy document, edited in place
+        label (str): the combined assignment's name
+        pattern (str | list): an fnmatch pattern or exact name, or a list
+            of them; a one-item list is written as its item
+    """
+    pattern_list = _name_list(pattern)
+    if not str(label).strip() or not pattern_list:
+        raise PolicyError('a version group needs a label and a pattern')
+    value = pattern_list[0] if len(pattern_list) == 1 else pattern_list
+    _put(_section(data, 'assignments', 'versions'), str(label).strip(),
+         value)
+
+
+def remove_versions(data, label):
+    """Count a group's versions as separate assignments again."""
+    _pop_from(data, ('assignments', 'versions'), label)
+
+
 def _name_list(val):
     """Read a yaml list, or a comma separated string, as a list of names."""
     if val is None:
@@ -533,6 +555,8 @@ ACTION_DICT = {
     'set_substitute': set_substitute,
     'merge': merge,
     'unmerge': unmerge,
+    'set_versions': set_versions,
+    'remove_versions': remove_versions,
     'set_planned': set_planned,
     'set_max': set_max,
     'set_grade_thresh': set_grade_thresh,
