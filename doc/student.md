@@ -29,7 +29,7 @@ The results are the grade, then one line per category: its mean, its share
 of the grade, and how many scores count. Opening a category lists its
 assignments, each with a score box (and days late, where lateness costs)
 and what became of it: counted, dropped: lowest, best 2 of what you
-entered: not counted, blank, not counted, waived, zeroed: no submission,
+entered: not counted, blank, not counted, waived, counted as 0: no submission,
 past due. Under them is the arithmetic: points counted, the late penalty,
 the category mean and its weight. One last line adds the categories into
 the grade. A tick marks a score that counts, faint text one that does not,

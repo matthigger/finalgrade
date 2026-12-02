@@ -1413,6 +1413,12 @@ function drawSoloCard(form, stud, graded) {
     else loose.push(a);
   }
 
+  // numeric order, so quiz2 sits before quiz10
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined,
+    { numeric: true });
+  for (const list of byCat.values()) list.sort(byName);
+  loose.sort(byName);
+
   const fold = catList.map((c) => catFold(c, byCat.get(c.name), graded))
     .join('') + (loose.length ? looseFold(loose) : '');
 
@@ -1560,7 +1566,7 @@ function fateOf(a, c) {
     return { text, counted: false, late: 0 };
   }
 
-  const part = [zeroed ? 'zeroed: no submission, past due'
+  const part = [zeroed ? 'counted as 0: no submission, past due'
     : !state.sheet && !a.submitted ? 'counted: no submission, so 0'
       : a.override ? `counted: set to ${pct(a.perc)} for everyone`
         : a.extra ? 'counted: extra credit' : 'counted'];
