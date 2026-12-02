@@ -144,10 +144,9 @@
       <button type="button" id="stud-clear" class="small secondary"
         hidden>clear</button>
     </div>
-    <!-- reserved: paste your own Gradescope page to fill the sheet in.
-         not built until there is a real student page to parse; see
-         importGradescopePage in app.js -->
-    <div id="gs-import" class="student-link-only" hidden></div>
+    <!-- a student's own Gradescope page, pasted to fill the sheet in;
+         drawn by drawGsImport in app.js -->
+    <div id="gs-import" class="gs-import" hidden></div>
     <div id="stud-card"></div>
 
     <details id="waive-all"

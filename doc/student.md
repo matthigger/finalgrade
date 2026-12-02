@@ -34,6 +34,28 @@ the number was arrived at.
 Nothing is uploaded anywhere. The page runs Python in the browser tab, on
 their computer, the same as it does for you.
 
+## Filling it in from Gradescope
+
+Typing a term of scores is the chore, and every one of them is already on
+the student's own Gradescope course page. So the sheet offers a paste box:
+open the course on Gradescope, Ctrl+A then Ctrl+C (Cmd on a Mac), click the
+box and paste. A saved copy of that page (`.html`) dropped on the sheet does
+the same. Nothing is fetched; the page reads what was pasted, in the tab.
+
+Each row on the page whose title matches an assignment in the posted policy
+(matched as the package matches any name, ignoring case and spaces) fills in
+its score, rescaled to the policy's points when Gradescope's differ, and its
+days late, from Gradescope's own "6 Days, 4 Hours Late" with the policy's
+grace period applied. "No Submission" after the (late) due date is a 0;
+before it, and anything not graded yet, stays blank. Only what the page has
+a score for is written over, so a score supposed for ungraded work stays.
+
+The page then lists what it zeroed, what the policy has that the page did
+not (a student sees only their own version of a version set, so quiz3b
+missing beside quiz3a is normal), and what the page has that the policy
+does not. It works best on a laptop: copying a whole page on a phone is
+awkward.
+
 ## Writing the file
 
 In the browser it is **Save for the class**, in the bar at the top of the

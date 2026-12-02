@@ -10,6 +10,7 @@ string the browser offers as a download.  No grade is ever sent anywhere,
 which is the entire reason this runs in the page instead of on a server.
 """
 import dataclasses
+import datetime
 import functools
 import io
 import json
@@ -21,6 +22,7 @@ import warnings
 import pandas as pd
 
 from . import edit
+from . import gs_page
 from .audit import (build_log, count_frame_dict, counted_set, late_detail,
                     student_frame)
 from .banner import section_list
@@ -35,7 +37,7 @@ from . import student as student_mod
 __all__ = ['load_csv', 'check_policy', 'grade', 'seed_policy', 'default_yaml',
            'form_state', 'edit_policy', 'bin_values', 'canvas_export',
            'banner_export', 'student_csv', 'student_policy',
-           'student_sheet', 'what_if', 'read_policy']
+           'student_sheet', 'what_if', 'import_gradescope', 'read_policy']
 
 # a TemporaryDirectory's path, up to and including the separator after it:
 # what is left is the basename, which _Csv makes the user's own filename
@@ -501,6 +503,52 @@ def what_if(csv_text, yaml_text, score_json='{}', day_json='{}',
         return dict(ok=False, error=str(e))
 
     return dict(ok=True, error=None, csv=text)
+
+
+@_no_temp_path
+def import_gradescope(yaml_text, pasted_html='', pasted_text='', now=None):
+    """Fill a student's sheet in from their own Gradescope course page.
+
+    See finalgrade.gs_page for how the page is read. Only assignments the
+    policy plans are filled; a student sees only their own version of a
+    version set (quiz3a or quiz3b), so missing ones are normal.
+
+    Args:
+        yaml_text (str): contents of the posted policy.yaml
+        pasted_html (str): the page as html (clipboard text/html, or a
+            saved .html file); '' when the clipboard had none
+        pasted_text (str): the page as plain text, read when the html
+            holds no assignment rows
+        now (str | None): iso datetime "past due" is measured against;
+            None for the current time
+
+    Returns:
+        result (dict): {ok, error, n_policy, score_dict, day_dict, matched,
+            blank, zeroed, missing, unmatched_page}, the fields after
+            n_policy as gs_page.match_policy returns them
+    """
+    policy, error = _read_policy(yaml_text)
+    if policy is None:
+        return dict(ok=False, error=error)
+
+    plan_dict = {ass: float(points)
+                 for ass, points in policy.plan_dict.items()}
+    row_list = gs_page.read_page(pasted_html, pasted_text, set(plan_dict))
+    if not row_list:
+        return dict(ok=False, error=(
+            'no Gradescope assignments found there: copy your course\'s '
+            'main page on Gradescope, the one listing every assignment with '
+            'its status'))
+
+    when = gs_page.parse_date(now) if now else None
+    when = when or datetime.datetime.now(datetime.timezone.utc)
+    res = gs_page.match_policy(row_list, plan_dict, policy.cat_late_dict,
+                               when)
+    if not res['matched']:
+        return dict(ok=False, error=(
+            'none of the assignments on that page are in this course\'s '
+            'policy -- is it the page for this course?'), **res)
+    return dict(ok=True, error=None, n_policy=len(plan_dict), **res)
 
 
 def _safe_stem(text):

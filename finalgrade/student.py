@@ -25,6 +25,7 @@ not.
 """
 import dataclasses
 import io
+import warnings
 
 import pandas as pd
 
@@ -429,10 +430,14 @@ def _find_col(df, ass):
 
 def _add_gradescope_ass(df, ass, points):
     """ the four columns gradescope writes for one assignment, all blank """
-    df[ass] = ''
-    df[ass + ' - Max Points'] = str(points)
-    df[ass + ' - Submission Time'] = ''
-    df[ass + ' - Lateness (H:M:S)'] = ''
+    # a sheet is one row, so a frame fragmented by 100+ inserts (a term of
+    # 25+ assignments) costs nothing and the warning is only noise
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', pd.errors.PerformanceWarning)
+        df[ass] = ''
+        df[ass + ' - Max Points'] = str(points)
+        df[ass + ' - Submission Time'] = ''
+        df[ass + ' - Lateness (H:M:S)'] = ''
 
 
 def _late_cell(day):
