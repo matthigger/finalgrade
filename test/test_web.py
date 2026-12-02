@@ -206,6 +206,26 @@ class TestSeed:
 
         assert text == web.default_yaml()
 
+    def test_live_seed_weights_its_guess(self, csv_text):
+        state = web.form_state(web.seed_policy(csv_text, live=True))
+
+        assert {c['name']: c['weight'] for c in state['cat_list']} == {
+            'hw': 50, 'quiz': 50}
+
+    def test_live_seed_checks_clean(self, csv_text):
+        rep = web.check_policy(csv_text,
+                               web.seed_policy(csv_text, live=True))
+
+        assert rep['ok']
+
+    def test_makeup_comes_with_its_sentence(self):
+        from test_example import F_EXAMPLE
+        rep = web.check_policy(F_EXAMPLE.read_text(), '')
+
+        makeup, = rep['makeup_list']
+        assert makeup['partner'] == 'exam2a'
+        assert makeup['text'].startswith('exam2b: only 5 of 100 submitted')
+
     def test_seeded_config_checks_clean(self, csv_text):
         """ what the page puts in the editor must not start out broken """
         rep = web.check_policy(csv_text, web.seed_policy(csv_text))

@@ -105,6 +105,49 @@ class TestSeedText:
         assert 'worth 0 points: survey' in text
 
 
+class TestSeedLive:
+    """ the browser's seed: the same guess, as real weights """
+
+    @pytest.fixture
+    def text_live(self, f_scope_std):
+        gradebook = Gradebook.from_file(str(f_scope_std))
+        return seed_text(gradebook, str(f_scope_std),
+                         F_POLICY_DEFAULT.read_text(), live=True)
+
+    def test_guess_grades(self, text_live, tmp_path):
+        f_policy = tmp_path / 'seeded.yaml'
+        f_policy.write_text(text_live)
+
+        assert Policy.from_file(f_policy).cat_weight_dict == {
+            'hw': 50, 'quiz': 50}
+
+    def test_weights_sum_to_100(self, tmp_path):
+        from conftest import STUDENT_STD, write_scope
+
+        f_scope = write_scope(tmp_path / 'scope.csv',
+                              {'HW1': 10, 'Quiz1': 10, 'Exam1': 10},
+                              STUDENT_STD)
+        gradebook = Gradebook.from_file(str(f_scope))
+        f_policy = tmp_path / 'seeded.yaml'
+        f_policy.write_text(seed_text(gradebook, str(f_scope),
+                                      F_POLICY_DEFAULT.read_text(),
+                                      live=True))
+
+        weight_dict = Policy.from_file(f_policy).cat_weight_dict
+        assert sorted(weight_dict.values()) == [33, 33, 34]
+
+    def test_says_it_is_a_guess(self, text_live):
+        assert '# the categories below are a guess' in text_live
+
+    def test_each_weight_shows_what_it_catches(self, text_live):
+        line = next(ln for ln in text_live.splitlines()
+                    if ln.strip().startswith('hw:'))
+        assert '# hw1, hw2, hw3' in line
+
+    def test_keeps_the_assignment_table(self, text_live):
+        assert 'the 4 assignments found' in text_live
+
+
 class TestSeedCanvas:
     def test_uses_canvas_assignment_groups(self, tmp_path):
         gradebook = Gradebook.from_file(write_canvas(tmp_path / 'canvas.csv'))

@@ -22,7 +22,7 @@ from . import edit
 from .audit import (build_log, count_frame_dict, counted_set, late_detail,
                     student_frame)
 from .banner import section_list
-from .check import build_report, render
+from .check import build_report, fmt_makeup, render
 from .policy import F_POLICY_DEFAULT, NAME_PUBLIC, Policy
 from .errors import FinalgradeError
 from .gradebook import Gradebook
@@ -168,7 +168,8 @@ def check_policy(csv_text, yaml_text, name='scope.csv'):
     policy, error = _read_policy(yaml_text)
     if policy is None:
         return dict(ok=False, error_list=[error], warn_list=[],
-                    ass_list=[], excluded_list=[], cat_list=[], text=error)
+                    ass_list=[], excluded_list=[], cat_list=[],
+                    makeup_list=[], text=error)
 
     with _Csv(csv_text, name) as f_csv:
         report = build_report(policy=policy, f_grade=f_csv)
@@ -178,6 +179,8 @@ def check_policy(csv_text, yaml_text, name='scope.csv'):
     out['f_grade'] = name
     out['ok'] = report.ok
     out['text'] = render(report).replace(str(f_csv), name)
+    for row, makeup in zip(out['makeup_list'], report.makeup_list):
+        row['text'] = fmt_makeup(makeup)
     return out
 
 
@@ -637,16 +640,18 @@ def _resolve_waive(gradebook, waive_dict):
     return out
 
 
-def seed_policy(csv_text, name='scope.csv'):
+def seed_policy(csv_text, name='scope.csv', live=False):
     """ a policy.yaml written for this csv's assignments
 
     Returns the packaged default when the csv can't be read: an editable
-    file beats an error raised while trying to be helpful about one.
+    file beats an error raised while trying to be helpful about one.  With
+    live, the guessed categories are real weights (see seed.seed_text); the
+    page labels them as guesses.
     """
     with _Csv(csv_text, name) as f_csv:
         try:
             gradebook, _ = _warn_list(lambda: Gradebook.from_file(f_csv))
-            return seed_text(gradebook, name, default_yaml())
+            return seed_text(gradebook, name, default_yaml(), live=live)
         except Exception:
             return default_yaml()
 

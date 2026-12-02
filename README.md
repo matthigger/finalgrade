@@ -66,7 +66,11 @@ save.
 mean what you intended is an error rather than plausible-looking numbers: a
 category matching no assignment, a misspelled setting nothing reads, a
 threshold written `93` where `.93` was meant, a waiver on an email nobody has.
-The error names the closest real setting or student.
+The error names the closest real setting or student. The one guess it makes
+is labeled as one: a gradebook opened in the browser starts from categories
+guessed from the assignment names, weighted evenly and marked "guess" until
+you set them. And a makeup counted as its own assignment, scoring everyone
+who sat the main exam a zero, is named with the fix beside it.
 
 ## Command line
 
@@ -89,7 +93,8 @@ used. Editing it is the middle
 step — until you do, every assignment counts in proportion to its own points.
 
 `check` answers "what will this do?" without computing any grades, reports
-every problem at once, and exits non-zero when grading would fail — so it
+every problem at once (including an assignment only a few submitted while
+its siblings are near full, the shape of a makeup), and exits non-zero when grading would fail — so it
 works in a script. It wants the policy named outright and will not write one
 for you: a report on a file finalgrade just seeded tells you only what
 finalgrade guessed.

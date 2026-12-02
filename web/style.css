@@ -1037,6 +1037,13 @@ tr.flag-error td { background: var(--bad-soft); }
 
 .tag.none, .tag.many, .tag.warn { background: var(--warn); color: #fff; }
 .tag.error { background: var(--bad); color: #fff; }
+.tag.guess { background: var(--accent-soft); color: var(--accent); }
+
+.guess-note {
+  font-size: .85rem;
+  color: var(--accent);
+  margin: 0 0 .5rem;
+}
 
 .msg {
   font-size: .87rem;
