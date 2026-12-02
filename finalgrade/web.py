@@ -534,7 +534,7 @@ def import_gradescope(yaml_text, pasted_html='', pasted_text='', now=None):
     row_list = gs_page.read_page(pasted_html, pasted_text, set(plan_dict))
     if not row_list:
         return dict(ok=False, error=(
-            'no Gradescope assignments found in that.  copy your course\'s '
+            'no Gradescope assignments found there: copy your course\'s '
             'main page on Gradescope, the one listing every assignment with '
             'its status'))
 

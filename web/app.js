@@ -308,8 +308,9 @@ function afterReady(what, fn) {
  * A file that is refused stops the rest: a policy whose gradebook was turned
  * away would otherwise be read as a student's, with no gradebook beside it. */
 function takeFileList(fileList) {
-  const list = [...fileList].sort(
-    (a, b) => isYamlName(a.name) - isYamlName(b.name));
+  // a saved gradescope page fills in the sheet the policy makes, so last
+  const rank = (f) => isYamlName(f.name) + 2 * isHtmlName(f.name);
+  const list = [...fileList].sort((a, b) => rank(a) - rank(b));
   const what = list.map((f) => f.name).join(' and ');
   return afterReady(what, () => takeNow(list));
 }
@@ -328,8 +329,9 @@ async function takeNow(list) {
       return showPickError(err.message);
     }
 
-    const ok = isYamlName(file.name) ? useYaml(file.name, text)
-      : useCsv(file.name, text);
+    const ok = isHtmlName(file.name) ? importGradescopeFile(file.name, text)
+      : isYamlName(file.name) ? useYaml(file.name, text)
+        : useCsv(file.name, text);
     if (!ok) return;
   }
 }
@@ -548,6 +550,7 @@ function useStudentYaml(name, text) {
   if (!useCsv(SHEET_NAME, res.csv, { sheet: true, nAss: res.n_ass })) {
     return false;
   }
+  gsImportReset();
   resumeStudentWork(text);
   return true;
 }
@@ -595,6 +598,7 @@ function redo() {
  * redrawn from the file, then the file is checked, then -- only if it is
  * usable -- grades and the charts follow. */
 function refresh() {
+  drawGsImport();
   if (state.solo && !state.yaml) return askForPolicy();
 
   const error = gradeSource();
@@ -2967,11 +2971,143 @@ function policySummary(form, graded) {
   </div>`;
 }
 
-/* Reserved for importing a student's own Gradescope page: pasted html in,
- * { assignment name: points } out, into state.whatIf.  Not built until there
- * is a real student page to parse; the #gs-import element is its place. */
-function importGradescopePage(html) {
-  return null;
+/* ---------------------------------------------------- gradescope import */
+
+/* A student's own course page on Gradescope, pasted or dropped as a saved
+ * .html, fills their sheet in: scores into state.whatIf, days late into
+ * state.whatIfDay.  Only assignments the page has a score for are written
+ * over; everything else keeps what was typed.  The page is read by
+ * finalgrade.gs_page. */
+function drawGsImport() {
+  const el = $('gs-import');
+  el.hidden = !state.solo || !state.yaml;
+  if (el.hidden || el.firstElementChild) return;
+
+  el.innerHTML = `<div class="gs-box">
+    <p class="gs-lead"><strong>Fill this in from Gradescope:</strong> open
+      your course on Gradescope, press Ctrl+A then Ctrl+C (Cmd on a Mac),
+      then click here and paste.</p>
+    <textarea id="gs-paste" class="gs-paste" rows="2" spellcheck="false"
+      aria-label="paste your Gradescope page here"
+      placeholder="click here, then paste (Ctrl+V, or Cmd+V)"></textarea>
+    <p class="hint">Scores and days late both come from the page. Anything
+      not on it keeps what you typed. A saved copy of the page (.html) can
+      be dropped here too.</p>
+    <p class="hint gs-narrow">This works best on a laptop: copying a whole
+      page is hard on a phone.</p>
+    <details class="gs-what">
+      <summary>what should I copy?</summary>
+      ${gsMockHtml()}
+    </details>
+    <div id="gs-result" class="gs-result" aria-live="polite"></div>
+  </div>`;
+}
+
+/* A sketch of the page to copy, with made-up rows: the course's main page,
+ * where every assignment is listed with its status. */
+function gsMockHtml() {
+  return `<div class="gs-mock" role="img" aria-label="a sketch of the
+    Gradescope course page: a table of assignments, each with a name, a
+    status and its dates">
+    <div class="gs-mock-head">Your course on Gradescope</div>
+    <table>
+      <thead><tr><th>Name</th><th>Status</th><th>Released · Due</th></tr>
+      </thead>
+      <tbody>
+        <tr><th><u>hw1</u></th><td>62.0 / 64.0</td>
+          <td>Sep 12 · Sep 19</td></tr>
+        <tr><th><u>hw2</u></th><td>45.0 / 50.0<span class="gs-mock-late">1
+          Day, 2 Hours Late</span></td><td>Sep 19 · Sep 26</td></tr>
+        <tr><th>quiz1</th><td><span class="gs-mock-dot"></span>No
+          Submission</td><td>Sep 22 · Sep 29</td></tr>
+        <tr><th><u>hw3</u></th><td>Submitted</td>
+          <td>Sep 26 · Oct 03</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="hint">Copy the whole page; everything outside this table is
+    ignored. One assignment's own page, or the gradebook, will not do.</p>`;
+}
+
+/* a new policy is a new sheet, so the last import's summary is not about it */
+function gsImportReset() {
+  const el = $('gs-result');
+  if (el) el.innerHTML = '';
+}
+
+/* clipboard html first: it says where each row starts, which plain text
+ * leaves to guesswork, and it carries the due dates */
+function onGsPaste(e) {
+  e.preventDefault();
+  const data = e.clipboardData;
+  if (!data) return;
+  importGradescopePage(data.getData('text/html'), data.getData('text/plain'));
+}
+
+/* Writes what the page says into the sheet and says what it did.
+ *
+ * Args:
+ *   html (string): the page as html, '' when there is none
+ *   text (string): the page as plain text, read when the html has no rows
+ */
+function importGradescopePage(html, text) {
+  if (!state.api || !state.solo || !state.yaml) return;
+  const res = toJs(state.api.import_gradescope(state.yaml, html || '',
+                                               text || ''));
+  if (res.ok) {
+    for (const [name, score] of Object.entries(res.score_dict)) {
+      state.whatIf[name] = score;
+      if (res.day_dict[name]) state.whatIfDay[name] = res.day_dict[name];
+      else delete state.whatIfDay[name];
+    }
+    refresh();
+  }
+  const el = $('gs-result');
+  if (el) el.innerHTML = gsResultHtml(res);
+}
+
+function gsResultHtml(res) {
+  const list = (items, said) => (items && items.length
+    ? `<details class="gs-list"><summary>${escapeHtml(said)} <span
+        class="sub">${items.length}</span></summary><p>${
+      items.map(escapeHtml).join(', ')}</p></details>` : '');
+
+  const head = res.ok
+    ? (() => {
+      const n = Object.keys(res.score_dict).length;
+      const late = Object.keys(res.day_dict).length;
+      return `<p class="gs-done">Filled in ${n} of ${res.n_policy} ${
+        plural(res.n_policy, 'assignment')} from your Gradescope page.${
+        late ? ` ${late} ${late === 1 ? 'was' : 'were'} late, so ${
+          late === 1 ? 'its' : 'their'} days late are filled in too.` : ''
+      }</p>`;
+    })()
+    : `<p class="msg error">${escapeHtml(res.error)}</p>`;
+
+  return head
+    + list(res.zeroed, 'set to 0 (no submission, past due)')
+    + list(res.blank, 'on your page with no score yet (not graded, or '
+      + 'not due)')
+    + list(res.missing, 'not on your page (e.g. other quiz versions)')
+    + list(res.unmatched_page, 'on your page but not in this course\'s '
+      + 'policy');
+}
+
+/* a saved copy of the page, dropped like any other file */
+function importGradescopeFile(name, text) {
+  if (!state.solo || !state.yaml) {
+    return showPickError(`${name} looks like a saved Gradescope page, which `
+      + `fills in a student's own score sheet: open the ${NAME_PUBLIC} `
+      + 'first, then drop it.');
+  }
+  importGradescopePage(text, '');
+  const el = $('gs-import');
+  if (el) el.scrollIntoView({ block: 'nearest' });
+  return true;
+}
+
+function isHtmlName(name) {
+  return /\.html?$/i.test(name);
 }
 
 /* ------------------------------------------------------------------ utils */
@@ -3520,6 +3656,15 @@ $('stud').addEventListener('input', () => drawStudent(state.form));
 $('stud-clear').addEventListener('click', () => {
   $('stud').value = '';
   drawStudent(state.form);
+});
+
+$('gs-import').addEventListener('paste', (e) => {
+  if (e.target.id === 'gs-paste') onGsPaste(e);
+});
+// the box is only a place to paste: anything typed or dropped into it is
+// not a page
+$('gs-import').addEventListener('input', (e) => {
+  if (e.target.id === 'gs-paste') e.target.value = '';
 });
 
 $('stud-card').addEventListener('change', (e) => {
