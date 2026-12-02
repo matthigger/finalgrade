@@ -187,7 +187,8 @@ The page keeps what a student types (scores, days late, and any adjustments
 they added) in their own browser, filed under the posted policy it was typed
 against. Reopening the link, or dropping the same file again, brings it back;
 a new posted policy starts a new sheet. *clear my scores*, in the bar above
-the results, forgets it and goes back to the input step. Nothing is sent
+the results, forgets it at once and goes back to the input step, with an
+undo there until the next paste or reload. Nothing is sent
 anywhere, and a browser that keeps nothing (a private window) says so, once,
 in the same bar.
 

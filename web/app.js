@@ -3095,19 +3095,38 @@ function storeStudentWork() {
 }
 
 /* Forgets everything kept for this policy -- scores, days late, and any
- * adjustments -- and starts the sheet again from the posted policy. */
+ * adjustments -- and starts the sheet again from the posted policy.  No
+ * confirm(): a browser told to block a page's dialogs answers it no without
+ * asking, which leaves a button that does nothing.  An undo stands in. */
 function clearStudentWork() {
-  if (!confirm('Clear every score, day late and adjustment you have entered '
-    + 'for this policy? This cannot be undone.')) return;
+  state.cleared = {
+    whatIf: state.whatIf, whatIfDay: state.whatIfDay, gsLast: state.gsLast,
+    yaml: state.yaml,
+  };
   storeDrop(state.studentKey);
   state.whatIf = {};
   state.whatIfDay = {};
   state.gsLast = null;
   state.gsOpen = false;
   state.step = 'input';
-  gsImportReset();
   setYaml(state.studentBase);
   state.savedYaml = state.studentBase;
+  refresh();
+  $('gs-result').innerHTML = '<p class="msg note">Your scores are cleared. '
+    + '<button type="button" class="link" id="store-undo">undo</button></p>';
+}
+
+/* puts back what clearStudentWork took away, kept again as before */
+function undoClearStudentWork() {
+  const was = state.cleared;
+  if (!was) return;
+  state.cleared = null;
+  state.whatIf = was.whatIf;
+  state.whatIfDay = was.whatIfDay;
+  state.gsLast = was.gsLast;
+  state.step = 'results';
+  gsImportReset();
+  setYaml(was.yaml);
   refresh();
 }
 
@@ -4444,6 +4463,7 @@ $('files').addEventListener('click', (e) => {
 $('gs-import').addEventListener('click', (e) => {
   const id = e.target.id;
   if (id === 'store-clear') return clearStudentWork();
+  if (id === 'store-undo') return undoClearStudentWork();
   if (id === 'gs-manual') {
     // straight to an empty sheet, every category open to type into
     state.step = 'results';
