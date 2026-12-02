@@ -216,3 +216,86 @@ def test_parse_date():
     assert when == datetime.datetime(2025, 9, 20, 3, 59,
                                      tzinfo=datetime.timezone.utc)
     assert gs_page.parse_date('Sep 19 at 11:59PM') is None
+
+
+VERSION_YAML = """category:
+  weight:
+    quiz: 100
+  late_penalty:
+    quiz:
+      penalty_per_day: 0.1
+assignments:
+  exclude:
+  - quiz1b
+  - quiz1c
+  - quiz2b
+  - quiz9
+  substitute:
+    quiz1a: [quiz1b, quiz1c]
+    quiz2a: [quiz2b]
+  planned:
+    quiz1a: 10
+    quiz1b: 10
+    quiz1c: 20
+    quiz2a: 10
+    quiz2b: 10
+    quiz3: 10
+    quiz9: 5
+"""
+
+
+def _rows(*cell_list):
+    """Build a page of rows, each (name, status) or (name, status, late)."""
+    out = []
+    for name, status, *late in cell_list:
+        late = f'<div>{late[0]}</div>' if late else ''
+        out.append(f'<tr><th class="table--primaryLink">{name}</th><td '
+                   f'class="submissionStatus"><div class="submissionStatus'
+                   f'--score">{status}</div>{late}</td></tr>')
+    return '<table>' + ''.join(out) + '</table>'
+
+
+def test_another_version_fills_the_target():
+    res = web.import_gradescope(VERSION_YAML, _rows(('quiz1b', '8 / 10')),
+                                '', now=NOW)
+    # boxes: quiz1a, quiz2a, quiz3 (quiz9 is excluded outright)
+    assert res['ok'] and res['n_policy'] == 3
+    assert res['score_dict'] == {'quiz1a': 8.0}
+    assert res['merged'] == {'quiz1b': 'quiz1a'}
+    assert res['matched'] == ['quiz1a']
+    assert res['unmatched_page'] == []
+    # the other versions are not missing; a question with none on the page is
+    assert res['missing'] == ['quiz2a', 'quiz3', 'quiz9']
+
+
+def test_the_best_version_wins_with_its_days_late():
+    page = _rows(('quiz1a', '6 / 10'),
+                 ('quiz1c', '18 / 20', '1 Day, 5 Hours Late'),
+                 ('quiz1b', '8 / 10'))
+    res = web.import_gradescope(VERSION_YAML, page, '', now=NOW)
+    # quiz1c is scored out of 20 and rescaled into quiz1a's 10
+    assert res['score_dict'] == {'quiz1a': 9.0}
+    assert res['day_dict'] == {'quiz1a': 2}
+
+    # a tie goes to the version with fewer days late
+    page = _rows(('quiz1b', '9 / 10', '1 Day Late'), ('quiz1a', '9 / 10'))
+    res = web.import_gradescope(VERSION_YAML, page, '', now=NOW)
+    assert res['score_dict'] == {'quiz1a': 9.0} and res['day_dict'] == {}
+
+
+def test_other_exclusions_are_as_before():
+    res = web.import_gradescope(VERSION_YAML, _rows(('quiz9', '4 / 5')), '',
+                                now=NOW)
+    assert res['score_dict'] == {'quiz9': 4.0} and res['merged'] == {}
+
+
+def test_a_merged_import_grades():
+    sheet = web.student_sheet(VERSION_YAML)
+    assert sheet['n_ass'] == 3
+    res = web.import_gradescope(VERSION_YAML, _rows(('quiz2b', '7 / 10')),
+                                '', now=NOW)
+    out = web.what_if(sheet['csv'], VERSION_YAML,
+                      json.dumps(res['score_dict']), name='you.csv')
+    graded = web.grade(out['csv'], VERSION_YAML, 'you.csv', estimate=True)
+    assert graded['ok'], graded['error']
+    assert graded['student_list'][0]['mean'] == pytest.approx(.7)

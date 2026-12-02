@@ -9,6 +9,7 @@ as a string from a file input the user picked, and the grades leave as a
 string the browser offers as a download.  No grade is ever sent anywhere,
 which is the entire reason this runs in the page instead of on a server.
 """
+import copy
 import dataclasses
 import datetime
 import functools
@@ -29,7 +30,7 @@ from .banner import section_list
 from .check import build_report, fmt_makeup, render
 from .policy import F_POLICY_DEFAULT, NAME_PUBLIC, Policy
 from .errors import FinalgradeError
-from .gradebook import Gradebook
+from .gradebook import Gradebook, match_set
 from .inspect import build_table, build_view, histogram
 from .seed import seed_text
 from . import student as student_mod
@@ -242,7 +243,7 @@ def check_policy(csv_text, yaml_text, name='scope.csv'):
 
 
 @_no_temp_path
-def grade(csv_text, yaml_text, name='scope.csv'):
+def grade(csv_text, yaml_text, name='scope.csv', estimate=False):
     """ final grades: the csv to download, and the numbers behind it
 
     One call does both, because the second is only ever wanted alongside the
@@ -255,6 +256,9 @@ def grade(csv_text, yaml_text, name='scope.csv'):
         csv_text (str): contents of a gradescope or canvas export
         yaml_text (str): contents of a policy.yaml
         name (str): the csv's filename
+        estimate (bool): True for a student's own sheet, where keep_high
+            counts only what was entered (_estimate_policy).  the csv must
+            hold one student
 
     Returns:
         result (dict): ok, the output csv, a distribution, and every series
@@ -266,9 +270,9 @@ def grade(csv_text, yaml_text, name='scope.csv'):
 
     with _Csv(csv_text, name) as f_csv:
         try:
-            (gradebook, df_grade, df_raw, log), warn_list = _warn_list(
-                lambda: _grade_twice(policy, f_csv))
-            merged_dict = _merged_dict(policy, f_csv, gradebook)
+            (gradebook, df_grade, df_raw, log, policy, relaxed_dict), \
+                warn_list = _warn_list(
+                    lambda: _grade_twice(policy, f_csv, estimate=estimate))
         except FinalgradeError as e:
             return dict(ok=False, error=str(e), warn_list=[])
 
@@ -291,7 +295,7 @@ def grade(csv_text, yaml_text, name='scope.csv'):
         thresh_list=_thresh_list(policy.grade_thresh),
         student_list=_graded_student_list(gradebook, df_grade, policy,
                                           prepare_log=log,
-                                          merged_dict=merged_dict),
+                                          relaxed_dict=relaxed_dict),
         row_list=build_table(gradebook, policy))
 
     out.update(build_view(gradebook, policy, df_grade, df_raw))
@@ -440,9 +444,9 @@ def student_sheet(yaml_text):
 
     Returns:
         result (dict): ok, the csv text of the sheet, the email it keys its
-            one student by, and how many assignments there are to fill in --
-            which the sheet itself cannot say, since it holds no columns for
-            them until they are entered
+            one student by, and n_ass, how many boxes there are to fill in
+            (_sheet_ass_list) -- which the sheet itself cannot say, since it
+            holds no columns for them until they are entered
     """
     policy, error = _read_policy(yaml_text)
     if policy is None:
@@ -457,7 +461,8 @@ def student_sheet(yaml_text):
             'hand'))
 
     return dict(ok=True, error=None, csv=student_mod.blank_csv(),
-                email=student_mod.EMAIL_YOU, n_ass=len(policy.plan_dict))
+                email=student_mod.EMAIL_YOU,
+                n_ass=len(_sheet_ass_list(policy)))
 
 
 @_no_temp_path
@@ -510,8 +515,10 @@ def import_gradescope(yaml_text, pasted_html='', pasted_text='', now=None):
     """Fill a student's sheet in from their own Gradescope course page.
 
     See finalgrade.gs_page for how the page is read. Only assignments the
-    policy plans are filled; a student sees only their own version of a
-    version set (quiz3a or quiz3b), so missing ones are normal.
+    policy plans are filled. A student sees only their own version of a
+    version set, so a substitute source the policy leaves out (quiz3b) fills
+    its target's box (quiz3a), the best version winning; see
+    _version_dict.
 
     Args:
         yaml_text (str): contents of the posted policy.yaml
@@ -524,8 +531,9 @@ def import_gradescope(yaml_text, pasted_html='', pasted_text='', now=None):
 
     Returns:
         result (dict): {ok, error, n_policy, score_dict, day_dict, matched,
-            blank, zeroed, missing, unmatched_page}, the fields after
-            n_policy as gs_page.match_policy returns them
+            blank, zeroed, missing, merged, unmatched_page}, the fields
+            after n_policy as gs_page.match_policy returns them; n_policy
+            counts the sheet's boxes (_sheet_ass_list)
     """
     policy, error = _read_policy(yaml_text)
     if policy is None:
@@ -542,13 +550,17 @@ def import_gradescope(yaml_text, pasted_html='', pasted_text='', now=None):
 
     when = gs_page.parse_date(now) if now else None
     when = when or datetime.datetime.now(datetime.timezone.utc)
+    box_list = _sheet_ass_list(policy)
+    alias_dict = {src: target for target, src_list
+                  in _version_dict(policy, box_list).items()
+                  for src in src_list}
     res = gs_page.match_policy(row_list, plan_dict, policy.cat_late_dict,
-                               when)
+                               when, alias_dict=alias_dict)
     if not res['matched']:
         return dict(ok=False, error=(
             'none of the assignments on that page are in this course\'s '
             'policy -- is it the page for this course?'), **res)
-    return dict(ok=True, error=None, n_policy=len(plan_dict), **res)
+    return dict(ok=True, error=None, n_policy=len(box_list), **res)
 
 
 def _safe_stem(text):
@@ -641,11 +653,29 @@ def _banner_bytes(df_grade, term_code, letter_only, **kwarg_dict):
     return df_out, to_xlsx_bytes(df_out)
 
 
-def _grade_twice(policy, f_csv):
-    """ the prepared gradebook, averaged with the policy and without it """
+def _grade_twice(policy, f_csv, estimate=False):
+    """Prepare the gradebook, then average it with the policy and without.
+
+    Args:
+        policy (Policy): the policy to grade with
+        f_csv (str): path of the csv to grade
+        estimate (bool): average a one-student sheet with _estimate_policy
+
+    Returns:
+        gradebook (Gradebook): prepared
+        df_grade (pd.DataFrame): averaged with the policy
+        df_raw (pd.DataFrame): averaged with no drop, keep or late rule
+        log (dict): email -> what prepare did to them
+        policy (Policy): the policy averaged with; the estimate's copy
+            when estimate is True
+        relaxed_dict (dict): see _estimate_policy; {} unless estimate
+    """
     gradebook = Gradebook.from_file(f_csv)
     log = dict()
     policy.prepare(gradebook, log=log)
+    relaxed_dict = dict()
+    if estimate:
+        policy, relaxed_dict = _estimate_policy(policy, gradebook)
 
     def average(**override):
         return gradebook.average_full(**policy.average_kwargs(**override))
@@ -655,69 +685,97 @@ def _grade_twice(policy, f_csv):
     # off, so the two differ by the policy and nothing else
     df_raw = average(cat_drop_dict=dict(), cat_keep_dict=dict(),
                      cat_late_dict=dict())
-    return gradebook, df_grade, df_raw, log
+    return gradebook, df_grade, df_raw, log, policy, relaxed_dict
 
 
-def _merged_dict(policy, f_csv, gradebook):
-    """Find each substitute source that grading left out, as loaded.
+def _estimate_policy(policy, gradebook):
+    """Make keep_high count only what a student's sheet has entered.
 
-    A makeup merged into its partner is excluded, so the prepared gradebook
-    no longer has it -- yet it still counts, through the partner.  A
-    student's sheet needs a box for it, filled from the csv as it was read.
+    On a sheet a blank counts for nobody, so keep_high: n keeps min(n,
+    entered) scores rather than making up the rest with zeros, and a
+    category with nothing entered is not counted.  Where no more than n are
+    entered the rule is dropped, which counts every entered score.  Read
+    after prepare, so overrides and waivers have acted.
+
+    Args:
+        policy (Policy): the posted policy
+        gradebook (Gradebook): prepared, one student
+
+    Returns:
+        policy (Policy): a copy whose cat_keep_dict holds only the
+            categories with more scores entered than kept
+        relaxed_dict (dict): {category: keep_high as posted} for the rest
+    """
+    n_student = len(gradebook.df_perc)
+    if n_student != 1:
+        raise FinalgradeError(
+            f'an estimate is of one student\'s sheet, and that csv holds '
+            f'{n_student} students')
+
+    extra_set = match_set(gradebook.ass_list, policy.extra_list)
+    keep_dict, relaxed_dict = dict(), dict()
+    for cat, keep_n in policy.cat_keep_dict.items():
+        ass_list = [ass for ass in gradebook.ass_list
+                    if cat in ass and ass not in extra_set]
+        n_entered = int(gradebook.df_perc[ass_list].notna().values.sum())
+        if not keep_n or n_entered > keep_n:
+            keep_dict[cat] = keep_n
+        else:
+            relaxed_dict[cat] = keep_n
+
+    out = copy.copy(policy)
+    out.cat_keep_dict = keep_dict
+    return out, relaxed_dict
+
+
+def _sheet_ass_list(policy):
+    """List the boxes of a blank sheet: the planned work, once prepared."""
+    with _Csv(student_mod.blank_csv(), 'you.csv') as f_csv, \
+            warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        gradebook = Gradebook.from_file(f_csv)
+        try:
+            policy.prepare(gradebook)
+        except FinalgradeError:
+            # grading the sheet will say what is wrong, in its own words
+            return list(policy.plan_dict)
+    return list(gradebook.ass_list)
+
+
+def _version_dict(policy, ass_list):
+    """Map each substitute target to the sources grading leaves out.
+
+    A source excluded after substitution counts only through its target,
+    and a student sat one version, so the target's box stands for all.
 
     Args:
         policy (Policy): the policy being graded
-        f_csv (pathlib.Path): the csv grading read
-        gradebook (Gradebook): the prepared gradebook
+        ass_list (list): the assignments left after prepare
 
     Returns:
-        merged_dict (dict): {source: (target, raw Gradebook)}, only sources
-            missing from gradebook.ass_list
+        version_dict (dict): {target: [source, ...]}, targets in ass_list
+            with at least one source missing from it
     """
-    src_dict = {src: target for target, src_list in policy.sub_dict.items()
-                for src in src_list if src not in gradebook.ass_list}
-    if not src_dict:
-        return {}
-    # the same csv grading just read, so anything it warns about has been
-    # said once already
-    with warnings.catch_warnings():
-        warnings.simplefilter('ignore')
-        raw = Gradebook.from_file(f_csv)
-        if policy.plan_dict:
-            raw.add_planned(policy.plan_dict)
-    return {src: (target, raw) for src, target in src_dict.items()
-            if src in raw.ass_list}
-
-
-def _merged_ass_list(merged_dict, policy, email):
-    """ a record per merged-away source, shaped like _student_ass_list's """
-    out_list = []
-    for src, (target, raw) in merged_dict.items():
-        perc = raw.df_perc.at[email, src] \
-            if email in raw.df_perc.index else float('nan')
-        submitted = bool(raw.df_submit.at[email, src]) \
-            if raw.df_submit is not None and email in raw.df_submit.index \
-            and src in raw.df_submit.columns else True
-        cat_hit = _cat_of(policy, target)
-        out_list.append(dict(
-            name=src, category=cat_hit[0] if cat_hit else None,
-            late_counts=False, late_cat=False, late_minutes=0,
-            perc=None if pd.isna(perc) else float(perc),
-            submitted=submitted, waived=False, late_days=0.0,
-            late_waived=False, planned=src in raw.planned_list,
-            points=float(raw.points[src]), merged_into=target))
-    return out_list
+    out = dict()
+    for target, src_list in policy.sub_dict.items():
+        hit_list = [src for src in src_list
+                    if src != target and src not in ass_list]
+        if hit_list and target in ass_list:
+            out[target] = hit_list
+    return out
 
 
 def _graded_student_list(gradebook, df_grade, policy, prepare_log=None,
-                         merged_dict=None):
+                         relaxed_dict=None):
     """ one row per student: who they are and what they got """
     meta = gradebook.df_meta
     cat_list = list(policy.cat_weight_dict)
     late_dict, day_dict = late_detail(gradebook, policy)
     count_dict = count_frame_dict(gradebook, policy)
     log_dict = build_log(gradebook, policy, df_grade,
-                         log=prepare_log, late_dict=late_dict)
+                         log=prepare_log, late_dict=late_dict,
+                         relaxed_dict=relaxed_dict)
+    version_dict = _version_dict(policy, gradebook.ass_list)
 
     def val(row, col):
         if col not in df_grade.columns:
@@ -740,8 +798,8 @@ def _graded_student_list(gradebook, df_grade, policy, prepare_log=None,
             ass_list=_student_ass_list(
                 gradebook, policy, email, row, day_dict.get(str(email), {}),
                 counted_set(count_dict, email),
-                late_cat_set=frozenset(policy.cat_late_dict))
-            + _merged_ass_list(merged_dict or {}, policy, email),
+                late_cat_set=frozenset(policy.cat_late_dict),
+                version_dict=version_dict),
             late_dict={cat: d.get(email) for cat, d in late_dict.items()},
             late_day_dict=day_dict.get(str(email), {}),
             note=policy.note_dict.get(str(email), ''),
@@ -756,7 +814,8 @@ def _cat_of(policy, ass):
 
 
 def _student_ass_list(gradebook, policy, email, row, day_dict,
-                      counted=frozenset(), late_cat_set=frozenset()):
+                      counted=frozenset(), late_cat_set=frozenset(),
+                      version_dict=None):
     """ one record per assignment for one student, with why it is what it is
 
     A zero on screen can mean three different things -- nothing handed in, a
@@ -797,7 +856,9 @@ def _student_ass_list(gradebook, policy, email, row, day_dict,
             late_days=float(day_dict.get(ass, 0) or 0),
             late_waived=ass in late_waived,
             planned=ass in gradebook.planned_list,
-            points=float(gradebook.points[ass])))
+            points=float(gradebook.points[ass]),
+            # the other versions this score stands for (_version_dict)
+            also=list((version_dict or {}).get(ass, ()))))
     return out_list
 
 

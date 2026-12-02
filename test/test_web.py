@@ -724,7 +724,8 @@ class TestStudentSheet:
         res = web.student_sheet(text)
 
         assert res['ok'], res.get('error')
-        assert res['n_ass'] == 15
+        # 15 planned, less exam2b, which is typed into exam2a's box
+        assert res['n_ass'] == 14
 
         graded = web.grade(
             filled_sheet(text, {'hw1': 9, 'hw2': 8, 'exam1': 90}), text)
@@ -972,33 +973,116 @@ class TestNoStrayFiles:
         assert set(folder.iterdir()) == before_set
 
 
-class TestMergedSourceBox:
-    """ a makeup merged into its partner still needs a box on the sheet """
+class TestVersionBox:
+    """ a version set is one box on the sheet: the substitute target's """
 
     @pytest.fixture
     def yaml_text(self):
         return (pathlib.Path(__file__).parents[1] / 'web'
                 / 'ex_policy_public.yaml').read_text()
 
-    def graded_ass(self, yaml_text, score_dict):
+    def graded(self, yaml_text, score_dict):
         sheet = web.student_sheet(yaml_text)
         csv = web.what_if(sheet['csv'], yaml_text, json.dumps(score_dict),
                           name='you.csv')['csv']
-        res = web.grade(csv, yaml_text, 'you.csv')
+        res = web.grade(csv, yaml_text, 'you.csv', estimate=True)
         assert res['ok'], res['error']
         stud = res['student_list'][0]
         return stud, {a['name']: a for a in stud['ass_list']}
 
-    def test_the_source_gets_a_box(self, yaml_text):
-        _, ass = self.graded_ass(yaml_text, {})
+    def test_only_the_target_has_a_box(self, yaml_text):
+        _, ass = self.graded(yaml_text, {})
 
-        assert ass['exam2b']['merged_into'] == 'exam2a'
-        assert ass['exam2b']['category'] == ass['exam2a']['category']
+        assert 'exam2b' not in ass
+        assert ass['exam2a']['also'] == ['exam2b']
+        assert ass['exam1']['also'] == []
+
+    def test_the_box_count_is_the_sheet_s(self, yaml_text):
+        stud, _ = self.graded(yaml_text, {})
+
+        assert web.student_sheet(yaml_text)['n_ass'] == len(stud['ass_list'])
 
     def test_a_score_typed_there_counts(self, yaml_text):
-        low, _ = self.graded_ass(yaml_text, {'exam1': 80, 'exam2a': 50})
-        high, ass = self.graded_ass(
-            yaml_text, {'exam1': 80, 'exam2a': 50, 'exam2b': 90})
+        low, _ = self.graded(yaml_text, {'exam1': 80})
+        high, ass = self.graded(yaml_text, {'exam1': 80, 'exam2a': 90})
 
-        assert ass['exam2b']['perc'] == pytest.approx(.9)
+        assert ass['exam2a']['perc'] == pytest.approx(.9)
         assert high['mean'] > low['mean']
+
+
+KEEP_YAML = """category:
+  weight:
+    hw: 50
+    puzzle: 50
+  keep_high:
+    puzzle: 2
+assignments:
+  extra_credit:
+  - puzzle_bonus
+  planned:
+    hw1: 10
+    hw2: 10
+    puzzle1: 10
+    puzzle2: 10
+    puzzle3: 10
+    puzzle_bonus: 10
+"""
+
+
+class TestEstimateKeepHigh:
+    """ on a sheet, keep_high counts only what was entered """
+
+    def graded(self, score_dict, estimate=True, yaml_text=KEEP_YAML):
+        sheet = web.student_sheet(yaml_text)
+        csv = web.what_if(sheet['csv'], yaml_text, json.dumps(score_dict),
+                          name='you.csv')['csv']
+        res = web.grade(csv, yaml_text, 'you.csv', estimate=estimate)
+        assert res['ok'], res['error']
+        return res['student_list'][0]
+
+    def test_one_entered_counts_alone(self):
+        stud = self.graded({'puzzle1': 9})
+
+        assert stud['cat_dict']['puzzle'] == pytest.approx(.9)
+        log = [e['text'] for e in stud['log_list'] if e['kind'] == 'keep']
+        assert log and 'every score entered' in log[0]
+
+    def test_the_class_grade_still_counts_a_zero(self):
+        stud = self.graded({'puzzle1': 9}, estimate=False)
+
+        assert stud['cat_dict']['puzzle'] == pytest.approx(.45)
+
+    def test_more_entered_than_kept_keeps_the_best(self):
+        score_dict = {'puzzle1': 9, 'puzzle2': 5, 'puzzle3': 7}
+
+        for estimate in (True, False):
+            stud = self.graded(score_dict, estimate=estimate)
+            assert stud['cat_dict']['puzzle'] == pytest.approx(.8)
+
+    def test_an_entered_zero_counts(self):
+        stud = self.graded({'puzzle1': 9, 'puzzle2': 0})
+
+        assert stud['cat_dict']['puzzle'] == pytest.approx(.45)
+
+    def test_extra_credit_is_no_entry(self):
+        stud = self.graded({'puzzle1': 9, 'puzzle_bonus': 1})
+
+        assert stud['cat_dict']['puzzle'] == pytest.approx(1.)
+
+    def test_nothing_entered_is_not_counted(self):
+        stud = self.graded({'hw1': 8})
+
+        assert stud['cat_dict']['puzzle'] is None
+        assert stud['mean'] == pytest.approx(.8)
+        assert any('nothing entered' in e['text'] for e in stud['log_list'])
+
+    def test_a_waived_one_is_no_entry(self):
+        yaml_text = KEEP_YAML + 'waive:\n  you: puzzle2\n'
+        stud = self.graded({'puzzle1': 9, 'puzzle2': 3}, yaml_text=yaml_text)
+
+        assert stud['cat_dict']['puzzle'] == pytest.approx(.9)
+
+    def test_a_class_is_refused(self, csv_text):
+        res = web.grade(csv_text, YAML_STD, estimate=True)
+
+        assert not res['ok'] and 'one student' in res['error']

@@ -1425,6 +1425,15 @@ body.solo .instructor-only { display: none; }
 
 .chip.whatif .of { color: var(--ink-faint); font-size: .75rem; }
 
+/* the box a version set shares: the target's, typed with whichever version
+   was sat */
+.chip-also {
+  font-family: system-ui, sans-serif;
+  font-size: .7rem;
+  color: var(--ink-faint);
+  font-style: italic;
+}
+
 /* a score that is supposed rather than given.  it has to be obvious at a
    glance which numbers on the page are real, because the page is about to
    be quoted back at somebody */
@@ -1564,6 +1573,12 @@ body.student-link header { padding: 1.2rem 0 .8rem; }
   body.solo .stud-card { padding: .5rem; }
   body.solo .grid-group { display: block; }
   body.solo .grid-k { display: block; margin-bottom: .2rem; }
+  /* a long name and its "any version" wrap inside the box, not off the
+     page */
+  body.solo .chip.whatif { max-width: 100%; }
+  body.solo .chip.whatif .chip-k { min-width: 0; overflow-wrap: anywhere; }
+  body.solo .chip.whatif .chip-v { flex-shrink: 0; white-space: nowrap; }
+  body.solo .chip-also { display: block; }
 }
 
 /* ---- the class-wide menu on an assignment name ---- */

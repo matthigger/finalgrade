@@ -148,16 +148,20 @@ def fmt_late(minutes):
     return ' '.join(part_list)
 
 
-def build_log(gradebook, policy, df_grade, log=None, late_dict=None):
+def build_log(gradebook, policy, df_grade, log=None, late_dict=None,
+              relaxed_dict=None):
     """ the events behind every student's grade
 
     Args:
         gradebook (Gradebook): after policy.prepare
-        policy (Policy): the policy it was prepared with
+        policy (Policy): the policy it was averaged with
         df_grade (pd.DataFrame): average_full's output
         log (dict): what prepare() already recorded, email -> events
         late_dict (dict): category -> email -> the late arithmetic, as
             web._late_detail computes it
+        relaxed_dict (dict): {category: keep_high as posted} for the
+            categories a sheet's estimate counts every entered score in
+            (web._estimate_policy)
 
     Returns:
         log_dict (dict): email -> list of events, in the order they happened
@@ -170,6 +174,7 @@ def build_log(gradebook, policy, df_grade, log=None, late_dict=None):
     _add_late(gradebook, policy, out)
     _add_drop(gradebook, policy, out)
     _add_keep(gradebook, policy, out)
+    _add_relaxed(gradebook, policy, out, relaxed_dict or {})
     _add_penalty(out, late_dict or {}, df_grade)
     _add_mean(policy, df_grade, out)
 
@@ -370,6 +375,29 @@ def _add_keep(gradebook, policy, out):
                              f'score')
                 text += f', the best {len(idx_list)} of {len(cat_ass_list)}'
 
+            out[email].append(dict(kind='keep', text=text))
+
+
+def _add_relaxed(gradebook, policy, out, relaxed_dict):
+    """ keep_high categories an estimate counted only what was entered in """
+    for cat, keep_n in relaxed_dict.items():
+        arr_tup = _cat_arr(gradebook, policy, cat)
+        cat_ass_list = arr_tup[0] if arr_tup else []
+
+        for email in out:
+            if email not in gradebook.df_perc.index:
+                continue
+            perc_arr = gradebook.df_perc.loc[email, cat_ass_list].values
+            name_list = [f'{ass} ({perc:.0%})'
+                         for ass, perc in zip(cat_ass_list, perc_arr)
+                         if not pd.isna(perc)]
+            if name_list:
+                text = (f'{cat}: counted {", ".join(name_list)}, every '
+                        f'score entered: the best {keep_n} count, and on '
+                        f'this estimate a blank counts for nobody')
+            else:
+                text = (f'{cat}: nothing entered, so not counted (the best '
+                        f'{keep_n} will count)')
             out[email].append(dict(kind='keep', text=text))
 
 

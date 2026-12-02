@@ -262,12 +262,14 @@ def _grace(ass: str, cat_late_dict: dict) -> float:
 
 
 def match_policy(row_list: list, plan_dict: dict, cat_late_dict: dict,
-                 now: datetime.datetime) -> dict:
+                 now: datetime.datetime, alias_dict: dict = None) -> dict:
     """Turn page rows into scores and days late for the policy's work.
 
     A score is rescaled to the policy's points when Gradescope's max
     differs. "No Submission" past its deadline is a 0 (zeroed); before it,
     or with no deadline known, it stays blank, as does anything ungraded.
+    A row named in alias_dict fills its target instead; where several rows
+    fill one target the best score wins, with its own days late.
 
     Args:
         row_list (list): Rows from read_page
@@ -275,43 +277,63 @@ def match_policy(row_list: list, plan_dict: dict, cat_late_dict: dict,
         cat_late_dict (dict): normalized category -> late_penalty kwargs,
             for each category's grace_period_minutes
         now (datetime.datetime): timezone-aware; what "past due" is against
+        alias_dict (dict | None): normalized name -> the plan_dict name it
+            fills (another version of the same question)
 
     Returns:
         result (dict): {score_dict, day_dict, matched, blank, zeroed,
-            missing, unmatched_page}; score_dict and day_dict map policy
-            name -> points earned / whole days late (only late ones), the
-            rest are lists of policy names except unmatched_page, which
-            holds page titles
+            missing, merged, unmatched_page}; score_dict and day_dict map
+            policy name -> points earned / whole days late (only late
+            ones), merged maps each aliased name found -> its target,
+            unmatched_page holds page titles, and the rest are lists of
+            policy names, never an alias
     """
-    score_dict, day_dict = {}, {}
-    matched, blank, zeroed, unmatched_page = [], [], [], []
+    alias_dict = alias_dict or {}
+    score_dict, day_dict, zero_dict, merged = {}, {}, {}, {}
+    matched, unmatched_page, seen = [], [], set()
     for row in row_list:
-        ass = normalize(row.name)
+        name = normalize(row.name)
+        ass = alias_dict.get(name, name)
         if ass not in plan_dict:
             unmatched_page.append(row.name)
             continue
-        if ass in matched:
+        if name in seen:
             continue
-        matched.append(ass)
+        seen.add(name)
+        if ass not in matched:
+            matched.append(ass)
+        if name != ass:
+            merged[name] = ass
 
         points = plan_dict[ass]
+        days, zero = 0, False
         if row.earned is not None:
             earned = row.earned
-            if row.max_point and points and row.max_point != points:
-                earned = earned * points / row.max_point
-            score_dict[ass] = round(earned, 4)
-            days = minutes_to_days(row.late_minutes,
-                                   _grace(ass, cat_late_dict))
-            if days:
-                day_dict[ass] = int(days)
+            out_of = row.max_point or plan_dict.get(name, points)
+            if out_of and points and out_of != points:
+                earned = earned * points / out_of
+            score = round(earned, 4)
+            days = int(minutes_to_days(row.late_minutes,
+                                       _grace(ass, cat_late_dict)))
         elif row.status == NO_SUBMISSION and row.deadline is not None \
                 and row.deadline < now:
-            score_dict[ass] = 0
-            zeroed.append(ass)
+            score, zero = 0, True
         else:
-            blank.append(ass)
+            continue
 
-    missing = [ass for ass in plan_dict if ass not in matched]
+        if ass in score_dict and (score, -days) <= (
+                score_dict[ass], -day_dict.get(ass, 0)):
+            continue
+        score_dict[ass] = score
+        zero_dict[ass] = zero
+        if days:
+            day_dict[ass] = days
+        else:
+            day_dict.pop(ass, None)
+
     return dict(score_dict=score_dict, day_dict=day_dict, matched=matched,
-                blank=blank, zeroed=zeroed, missing=missing,
-                unmatched_page=unmatched_page)
+                blank=[ass for ass in matched if ass not in score_dict],
+                zeroed=[ass for ass in matched if zero_dict.get(ass)],
+                missing=[ass for ass in plan_dict
+                         if ass not in matched and ass not in alias_dict],
+                merged=merged, unmatched_page=unmatched_page)

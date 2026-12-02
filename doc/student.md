@@ -44,10 +44,14 @@ grace period applied. "No Submission" after the (late) due date is a 0;
 before it, and anything not graded yet, stays blank. Only what the page has
 a score for is written over, so a score supposed for ungraded work stays.
 
-The page then lists what it zeroed, what the policy has that the page did
-not (a student sees only their own version of a version set, so quiz3b
-missing beside quiz3a is normal), and what the page has that the policy
-does not. It works best on a laptop: copying a whole page on a phone is
+A version set is one box on the sheet, the substitute target's (quiz3a,
+marked "any version"), since a student sat one version. A row for another
+version the policy leaves out (quiz3b) fills that box; with several, the
+best score wins, with its own days late.
+
+The page then lists what it zeroed, which other versions went into a
+question's box, what the policy has that the page did not, and what the
+page has that the policy does not. It works best on a laptop: copying a whole page on a phone is
 awkward.
 
 ## Writing the file
@@ -118,6 +122,11 @@ The one thing a student can get wrong. An assignment with no score entered is
 treated as never assigned — it weighs on nothing, exactly as a waived
 assignment does. So a grade on a half-filled sheet is a grade over the work
 that has been entered, which is what makes the sheet useful in week six.
+
+The same holds for keep highest: on the sheet, `keep_high: 2` keeps the
+best 2 of what has been entered, so one puzzle at 90% reads 90%, not 45%,
+and a category with nothing entered is not counted. Your own run still
+averages a student short of the number over zeros.
 
 It also means **leaving a missed assignment blank flatters the estimate**.
 Work nobody handed in is a zero in your run; on the sheet it has to be typed
